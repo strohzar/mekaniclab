@@ -59,6 +59,7 @@ from core.unidades import (  # noqa: E402
 )
 from core.vigas import calcular_viga_singularidad, convertir_poleas_a_cargas  # noqa: E402
 from ui.graficos import (  # noqa: E402
+    crear_esquema_elemento_plano_editable,
     crear_grafico_circulo_mohr,
     crear_grafico_dcl_viga,
     crear_grafico_diagramas_v_m,
@@ -1408,6 +1409,36 @@ def _resetear_diseno_estatico(prefijo: str, sy_default: float, unidades: str) ->
 def _fijar_theta(valor_deg: float) -> None:
     """Callback para orientar el elemento diferencial hacia un ángulo específico."""
     st.session_state["theta_deg"] = float(valor_deg)
+
+
+def _fijar_signo_mohr(clave: str, signo: int) -> None:
+    """Cambia el sentido (tracción/compresión o sentido del cortante) del esfuerzo en el elemento."""
+    actual = float(st.session_state.get(clave, 0.0))
+    mag = abs(actual) if abs(actual) > 1e-6 else 10.0
+    st.session_state[clave] = float(mag * (1 if signo >= 0 else -1))
+
+
+def _aplicar_plantilla_elemento_mohr(tipo: str) -> None:
+    """Inicializa rápidamente el cuadrito diferencial con una configuración típica de esfuerzo plano."""
+    u_in = str(st.session_state.get("mohr_u_esf", st.session_state.get("unidades", "MPa")))
+    ref = 50.0 if u_in == "MPa" else (10.0 if u_in == "ksi" else 20.0)
+    if tipo == "uniaxial":
+        st.session_state["sigma_x"] = ref
+        st.session_state["sigma_y"] = 0.0
+        st.session_state["tau_xy"] = 0.0
+    elif tipo == "biaxial":
+        st.session_state["sigma_x"] = ref
+        st.session_state["sigma_y"] = -0.5 * ref
+        st.session_state["tau_xy"] = 0.0
+    elif tipo == "cortante_puro":
+        st.session_state["sigma_x"] = 0.0
+        st.session_state["sigma_y"] = 0.0
+        st.session_state["tau_xy"] = 0.8 * ref
+    else:
+        st.session_state["sigma_x"] = 0.0
+        st.session_state["sigma_y"] = 0.0
+        st.session_state["tau_xy"] = 0.0
+    st.session_state["theta_deg"] = 0.0
 
 
 _EJES_UNITARIOS_3D: dict[str, tuple[float, float, float]] = {
@@ -2892,7 +2923,7 @@ def _renderizar_modulo_mohr() -> None:
             )
 
         st.divider()
-        st.subheader("🎛️ Parámetros del estado de esfuerzos")
+        st.subheader("🎛️ Sistema de resultados y material")
         unidades = st.radio(
             "Unidades de resultado",
             options=["MPa", "ksi"],
@@ -2901,27 +2932,9 @@ def _renderizar_modulo_mohr() -> None:
             on_change=_al_cambiar_unidades_modulo,
             args=("",),
         )
-        u_esf_mohr = st.selectbox(
-            "Unidad de entrada (σx, σy, τxy)",
-            options=UNIDADES_ESFUERZO,
-            key="mohr_u_esf",
-        )
-        sigma_x_in = st.number_input(f"Esfuerzo normal σx ({u_esf_mohr})", step=5.0, format="%.2f", key="sigma_x")
-        sigma_y_in = st.number_input(f"Esfuerzo normal σy ({u_esf_mohr})", step=5.0, format="%.2f", key="sigma_y")
-        tau_xy_in = st.number_input(f"Esfuerzo cortante τxy ({u_esf_mohr})", step=5.0, format="%.2f", key="tau_xy")
-        sigma_x = convertir_esfuerzo(float(sigma_x_in), u_esf_mohr, unidades)
-        sigma_y = convertir_esfuerzo(float(sigma_y_in), u_esf_mohr, unidades)
-        tau_xy = convertir_esfuerzo(float(tau_xy_in), u_esf_mohr, unidades)
-        if u_esf_mohr != unidades:
-            st.caption(
-                f"Equivalente en {unidades}: σx={sigma_x:.3f}, σy={sigma_y:.3f}, τxy={tau_xy:.3f}"
-            )
-        theta_deg = st.slider(
-            "Ángulo de rotación θ (°)",
-            min_value=-90.0,
-            max_value=90.0,
-            step=0.5,
-            key="theta_deg",
+        st.caption(
+            f"Salida en **{unidades}**. Configura el cuadrito del elemento diferencial "
+            "(σx, σy, τxy, θ y unidad de entrada) directamente en el editor visual central."
         )
 
         diseno = _renderizar_panel_diseno_estatico("", unidades)
@@ -2945,54 +2958,125 @@ def _renderizar_modulo_mohr() -> None:
                 args=("mohr_analisis_activo",),
             )
 
-    resultado: dict[str, Any] | None = None
-    if mohr_activo:
-        resultado = calcular_mohr_2d(
-            sigma_x=sigma_x,
-            sigma_y=sigma_y,
-            tau_xy=tau_xy,
-            theta_deg=theta_deg,
-            sy=diseno["sy"],
-            unidades=unidades,
-            kt=diseno["kt"],
-            kts=diseno["kts"],
-            syc=diseno["syc"],
-            sut=diseno["sut"],
-            suc=diseno["suc"],
-            tipo_material=diseno["tipo_material"],
-        )
-        pri_side = resultado["principales"]
-        with st.sidebar:
-            st.caption("Atajos de rotación rápida:")
-            c_b1, c_b2, c_b3 = st.columns(3)
-            c_b1.button("0°", width="stretch", on_click=_fijar_theta, args=(0.0,))
-            c_b2.button("θp1", width="stretch", on_click=_fijar_theta, args=(pri_side["theta_p1_deg"],))
-            c_b3.button("θs", width="stretch", on_click=_fijar_theta, args=(pri_side["theta_s_deg"],))
-
     tab_mod, tab_foto, tab_tutor = st.tabs(_PESTANAS_MODULO)
-
-    params_export_mohr = {
-        "unidades": unidades,
-        "mohr_u_esf": u_esf_mohr,
-        "sigma_x": float(sigma_x_in),
-        "sigma_y": float(sigma_y_in),
-        "tau_xy": float(tau_xy_in),
-        "theta_deg": float(theta_deg),
-        "usar_sy": bool(diseno["usar_sy"]),
-        "sy": float(st.session_state["sy"]),
-        "material_sel": str(st.session_state["material_sel"]),
-        "tipo_material": str(diseno["tipo_material"]),
-        "syc": float(st.session_state["syc"]),
-        "usar_fragiles": bool(diseno["usar_fragiles"]),
-        "sut": float(st.session_state["sut"]),
-        "suc": float(st.session_state["suc"]),
-        "usar_kt": bool(diseno["usar_kt"]),
-        "kt_preset": str(st.session_state["kt_preset"]),
-        "kt": float(diseno["kt"]),
-        "kts": float(diseno["kts"]),
-    }
+    resultado: dict[str, Any] | None = None
 
     with tab_mod:
+        with st.container(border=True):
+            ce_h1, ce_h2 = st.columns([2.2, 0.9])
+            ce_h1.markdown("#### 🧱 Editor visual del elemento diferencial (esfuerzo plano · 0 tokens)")
+            u_esf_mohr = ce_h2.selectbox(
+                "Unidad de entrada",
+                options=UNIDADES_ESFUERZO,
+                key="mohr_u_esf",
+            )
+            pb1, pb2, pb3, pb4 = st.columns(4)
+            pb1.button("Uniaxial (σx)", width="stretch", key="mohr_tpl_uniaxial", on_click=_aplicar_plantilla_elemento_mohr, args=("uniaxial",))
+            pb2.button("Biaxial (σx, σy)", width="stretch", key="mohr_tpl_biaxial", on_click=_aplicar_plantilla_elemento_mohr, args=("biaxial",))
+            pb3.button("Cortante puro (τxy)", width="stretch", key="mohr_tpl_cortante", on_click=_aplicar_plantilla_elemento_mohr, args=("cortante_puro",))
+            pb4.button("Reiniciar a 0", width="stretch", key="mohr_tpl_cero", on_click=_aplicar_plantilla_elemento_mohr, args=("cero",))
+
+            col_ed_inp, col_ed_prev = st.columns([1.15, 1.1], gap="large")
+            with col_ed_inp:
+                sx1, sx_t, sx_c = st.columns([1.5, 0.72, 0.72])
+                sigma_x_in = sx1.number_input(f"Esfuerzo cara X · σx ({u_esf_mohr})", step=5.0, format="%.2f", key="sigma_x")
+                sx_t.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+                sx_t.button("↔ Trac (+)", width="stretch", key="mohr_sx_trac", on_click=_fijar_signo_mohr, args=("sigma_x", 1))
+                sx_c.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+                sx_c.button("→← Comp (-)", width="stretch", key="mohr_sx_comp", on_click=_fijar_signo_mohr, args=("sigma_x", -1))
+
+                sy1, sy_t, sy_c = st.columns([1.5, 0.72, 0.72])
+                sigma_y_in = sy1.number_input(f"Esfuerzo cara Y · σy ({u_esf_mohr})", step=5.0, format="%.2f", key="sigma_y")
+                sy_t.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+                sy_t.button("↕ Trac (+)", width="stretch", key="mohr_sy_trac", on_click=_fijar_signo_mohr, args=("sigma_y", 1))
+                sy_c.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+                sy_c.button("↓↑ Comp (-)", width="stretch", key="mohr_sy_comp", on_click=_fijar_signo_mohr, args=("sigma_y", -1))
+
+                tx1, tx_p, tx_n = st.columns([1.5, 0.72, 0.72])
+                tau_xy_in = tx1.number_input(f"Cortante · τxy ({u_esf_mohr})", step=5.0, format="%.2f", key="tau_xy")
+                tx_p.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+                tx_p.button("↑ Cara +x (+)", width="stretch", key="mohr_tau_pos", on_click=_fijar_signo_mohr, args=("tau_xy", 1))
+                tx_n.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+                tx_n.button("↓ Cara +x (-)", width="stretch", key="mohr_tau_neg", on_click=_fijar_signo_mohr, args=("tau_xy", -1))
+
+                sigma_x = convertir_esfuerzo(float(sigma_x_in), u_esf_mohr, unidades)
+                sigma_y = convertir_esfuerzo(float(sigma_y_in), u_esf_mohr, unidades)
+                tau_xy = convertir_esfuerzo(float(tau_xy_in), u_esf_mohr, unidades)
+                if u_esf_mohr != unidades:
+                    st.caption(
+                        f"Equivalente canónico en **{unidades}**: σx = `{sigma_x:+.3f}`, σy = `{sigma_y:+.3f}`, τxy = `{tau_xy:+.3f}`"
+                    )
+
+                theta_deg = st.slider(
+                    "Ángulo del plano a evaluar θ (°)",
+                    min_value=-90.0,
+                    max_value=90.0,
+                    step=0.5,
+                    key="theta_deg",
+                )
+
+                if mohr_activo:
+                    resultado = calcular_mohr_2d(
+                        sigma_x=sigma_x,
+                        sigma_y=sigma_y,
+                        tau_xy=tau_xy,
+                        theta_deg=theta_deg,
+                        sy=diseno["sy"],
+                        unidades=unidades,
+                        kt=diseno["kt"],
+                        kts=diseno["kts"],
+                        syc=diseno["syc"],
+                        sut=diseno["sut"],
+                        suc=diseno["suc"],
+                        tipo_material=diseno["tipo_material"],
+                    )
+                    pri_ed = resultado["principales"]
+                    st.caption("Atajos de orientación rápida:")
+                    c_b1, c_b2, c_b3 = st.columns(3)
+                    c_b1.button("0° (original)", width="stretch", key="mohr_th_0", on_click=_fijar_theta, args=(0.0,))
+                    c_b2.button("θp1 (principal)", width="stretch", key="mohr_th_p1", on_click=_fijar_theta, args=(pri_ed["theta_p1_deg"],))
+                    c_b3.button("θs (τ máx.)", width="stretch", key="mohr_th_s", on_click=_fijar_theta, args=(pri_ed["theta_s_deg"],))
+                else:
+                    st.button(
+                        "🚀 Calcular Círculo de Mohr y Factores de Seguridad",
+                        type="primary",
+                        width="stretch",
+                        key="mohr_btn_calc_editor",
+                        on_click=_activar_analisis,
+                        args=("mohr_analisis_activo",),
+                    )
+
+            with col_ed_prev:
+                fig_ed_live = crear_esquema_elemento_plano_editable(
+                    float(sigma_x_in),
+                    float(sigma_y_in),
+                    float(tau_xy_in),
+                    unidad=u_esf_mohr,
+                    theta_deg=float(theta_deg),
+                )
+                st.plotly_chart(fig_ed_live, width="stretch", theme=None, key="mohr_editor_elemento_live")
+
+        params_export_mohr = {
+            "unidades": unidades,
+            "mohr_u_esf": u_esf_mohr,
+            "sigma_x": float(sigma_x_in),
+            "sigma_y": float(sigma_y_in),
+            "tau_xy": float(tau_xy_in),
+            "theta_deg": float(theta_deg),
+            "usar_sy": bool(diseno["usar_sy"]),
+            "sy": float(st.session_state["sy"]),
+            "material_sel": str(st.session_state["material_sel"]),
+            "tipo_material": str(diseno["tipo_material"]),
+            "syc": float(st.session_state["syc"]),
+            "usar_fragiles": bool(diseno["usar_fragiles"]),
+            "sut": float(st.session_state["sut"]),
+            "suc": float(st.session_state["suc"]),
+            "usar_kt": bool(diseno["usar_kt"]),
+            "kt_preset": str(st.session_state["kt_preset"]),
+            "kt": float(diseno["kt"]),
+            "kts": float(diseno["kts"]),
+        }
+
         if resultado is None:
             _renderizar_guia_introductoria("mohr_2d", "mohr_analisis_activo", "btn_calc_mohr_main")
             _renderizar_exportar_importar_modelo(

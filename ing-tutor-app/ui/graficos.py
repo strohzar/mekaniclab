@@ -606,6 +606,159 @@ def crear_grafico_elemento_diferencial(resultado: dict[str, Any]) -> go.Figure:
     return fig
 
 
+def crear_esquema_elemento_plano_editable(
+    sigma_x: float,
+    sigma_y: float,
+    tau_xy: float,
+    unidad: str = "MPa",
+    theta_deg: float = 0.0,
+) -> go.Figure:
+    """Dibuja la vista previa en vivo del elemento diferencial 2D sin rotar para el editor."""
+    sx = float(sigma_x)
+    sy = float(sigma_y)
+    txy = float(tau_xy)
+    theta = float(theta_deg)
+    tol_esf = 1e-6
+
+    fig = go.Figure()
+
+    # Ejes de referencia (x, y)
+    eje_len = 1.92
+    fig.add_trace(
+        go.Scatter(
+            x=[-eje_len, eje_len, None, 0.0, 0.0],
+            y=[0.0, 0.0, None, -eje_len, eje_len],
+            mode="lines",
+            name="Ejes (x, y)",
+            line=dict(color="#cbd5e1", width=1.4, dash="dot"),
+            hoverinfo="skip",
+        )
+    )
+    fig.add_annotation(x=eje_len, y=-0.12, text="x", showarrow=False, font=dict(color="#64748b", size=12))
+    fig.add_annotation(x=0.12, y=eje_len, text="y", showarrow=False, font=dict(color="#64748b", size=12))
+
+    # Cuadrado del elemento diferencial (semilado = 0.72)
+    h = 0.72
+    fig.add_trace(
+        go.Scatter(
+            x=[h, -h, -h, h, h],
+            y=[h, h, -h, -h, h],
+            mode="lines",
+            name="Elemento diferencial",
+            fill="toself",
+            fillcolor="rgba(82, 104, 66, 0.12)",
+            line=dict(color="#3a4d30", width=2.6),
+            hoverinfo="skip",
+        )
+    )
+
+    # Plano de corte / eje x' si theta != 0
+    if abs(theta) > 1e-6:
+        t_rad = float(np.radians(theta))
+        nx, ny = float(np.cos(t_rad)), float(np.sin(t_rad))
+        fig.add_trace(
+            go.Scatter(
+                x=[-1.15 * ny, 1.15 * ny],
+                y=[1.15 * nx, -1.15 * nx],
+                mode="lines",
+                name=f"Plano θ = {theta:+.1f}°",
+                line=dict(color=_COLOR_VERDE, width=1.8, dash="dash"),
+                hoverinfo="skip",
+            )
+        )
+        fig.add_annotation(
+            x=1.22 * nx,
+            y=1.22 * ny,
+            text=f"θ={theta:+.1f}°",
+            showarrow=False,
+            font=dict(color=_COLOR_VERDE, size=10),
+            bgcolor="rgba(255,255,255,0.88)",
+        )
+
+    largo_flecha = 0.56
+    # Esfuerzo normal sigma_x en caras +x y -x
+    if abs(sx) > tol_esf:
+        color_sx = "#1d4ed8" if sx > 0 else _COLOR_ROJO
+        tipo_sx = "Tracción" if sx > 0 else "Compresión"
+        for signo_cara in (1.0, -1.0):
+            x_base = signo_cara * h
+            if sx > 0:
+                x0, x1 = x_base + 0.06 * signo_cara, x_base + (0.06 + largo_flecha) * signo_cara
+            else:
+                x0, x1 = x_base + (0.06 + largo_flecha) * signo_cara, x_base + 0.06 * signo_cara
+            _agregar_flecha(fig, x0, 0.0, x1, 0.0, color_sx, ancho=2.6)
+        fig.add_annotation(
+            x=h + largo_flecha + 0.36,
+            y=0.0,
+            text=f"σx = {sx:+.2f} {unidad}<br>({tipo_sx})",
+            showarrow=False,
+            font=dict(color=color_sx, size=11),
+            bgcolor="rgba(255,255,255,0.92)",
+        )
+
+    # Esfuerzo normal sigma_y en caras +y y -y
+    if abs(sy) > tol_esf:
+        color_sy = "#1d4ed8" if sy > 0 else _COLOR_ROJO
+        tipo_sy = "Tracción" if sy > 0 else "Compresión"
+        for signo_cara in (1.0, -1.0):
+            y_base = signo_cara * h
+            if sy > 0:
+                y0, y1 = y_base + 0.06 * signo_cara, y_base + (0.06 + largo_flecha) * signo_cara
+            else:
+                y0, y1 = y_base + (0.06 + largo_flecha) * signo_cara, y_base + 0.06 * signo_cara
+            _agregar_flecha(fig, 0.0, y0, 0.0, y1, color_sy, ancho=2.6)
+        fig.add_annotation(
+            x=0.0,
+            y=h + largo_flecha + 0.32,
+            text=f"σy = {sy:+.2f} {unidad} ({tipo_sy})",
+            showarrow=False,
+            font=dict(color=color_sy, size=11),
+            bgcolor="rgba(255,255,255,0.92)",
+        )
+
+    # Esfuerzo cortante tau_xy en las 4 caras
+    if abs(txy) > tol_esf:
+        s_tau = 1.0 if txy > 0 else -1.0
+        offset = h + 0.14
+        medio_tau = 0.42
+        pares_tau = [
+            ((offset, -s_tau * medio_tau), (offset, s_tau * medio_tau)),
+            ((-offset, s_tau * medio_tau), (-offset, -s_tau * medio_tau)),
+            ((-s_tau * medio_tau, offset), (s_tau * medio_tau, offset)),
+            ((s_tau * medio_tau, -offset), (-s_tau * medio_tau, -offset)),
+        ]
+        for (x0, y0), (x1, y1) in pares_tau:
+            _agregar_flecha(fig, x0, y0, x1, y1, _COLOR_AMBAR, ancho=2.3)
+        fig.add_annotation(
+            x=h + 0.38,
+            y=h + 0.34,
+            text=f"τxy = {txy:+.2f} {unidad}",
+            showarrow=False,
+            font=dict(color=_COLOR_AMBAR, size=11),
+            bgcolor="rgba(255,255,255,0.92)",
+        )
+
+    if abs(sx) <= tol_esf and abs(sy) <= tol_esf and abs(txy) <= tol_esf:
+        fig.add_annotation(
+            x=0.0,
+            y=0.0,
+            text="Sin esfuerzos aplicados",
+            showarrow=False,
+            font=dict(color="#475569", size=12),
+            bgcolor="rgba(255,255,255,0.90)",
+        )
+
+    _estilo_base_layout(fig, f"Elemento diferencial en esfuerzo plano ({unidad})")
+    fig.update_xaxes(range=[-2.35, 2.35], constrain="domain", visible=False)
+    fig.update_yaxes(range=[-2.2, 2.25], scaleanchor="x", scaleratio=1, constrain="domain", visible=False)
+    fig.update_layout(
+        height=390,
+        margin=dict(l=15, r=15, t=48, b=70),
+        legend=dict(orientation="h", yanchor="top", y=-0.04, xanchor="center", x=0.5),
+    )
+    return fig
+
+
 def crear_grafico_envolvente_falla(resultado: dict[str, Any]) -> go.Figure | None:
     """Construye las envolventes 2D (Von Mises, Tresca, Mohr-Coulomb y Mohr Modificado) en (σ₁, σ₂)."""
     falla = resultado.get("falla")

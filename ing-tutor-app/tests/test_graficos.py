@@ -14,6 +14,7 @@ if str(APP_ROOT) not in sys.path:
 
 from core.mohr import calcular_mohr_2d  # noqa: E402
 from ui.graficos import (  # noqa: E402
+    crear_esquema_elemento_plano_editable,
     crear_grafico_circulo_mohr,
     crear_grafico_elemento_diferencial,
     crear_grafico_envolvente_falla,
@@ -67,6 +68,18 @@ class TestGraficosMohr(unittest.TestCase):
         self.assertIsInstance(crear_grafico_circulo_mohr(sin_carga), go.Figure)
         self.assertIsInstance(crear_grafico_elemento_diferencial(sin_carga), go.Figure)
         self.assertIsInstance(crear_grafico_envolvente_falla(sin_carga), go.Figure)
+
+    def test_esquema_elemento_plano_editable(self) -> None:
+        fig_mixto = crear_esquema_elemento_plano_editable(50.0, -25.0, 30.0, unidad="ksi", theta_deg=22.5)
+        self.assertIsInstance(fig_mixto, go.Figure)
+        self.assertEqual(fig_mixto.layout.font.color, "#0f172a")
+        self.assertEqual(fig_mixto.layout.xaxis.constrain, "domain")
+        self.assertEqual(fig_mixto.layout.yaxis.constrain, "domain")
+        self.assertLess(fig_mixto.layout.legend.y, 0.0)
+
+        fig_cero = crear_esquema_elemento_plano_editable(0.0, 0.0, 0.0, unidad="MPa", theta_deg=0.0)
+        self.assertIsInstance(fig_cero, go.Figure)
+        self.assertTrue(any("Sin esfuerzos aplicados" in (a.text or "") for a in fig_cero.layout.annotations))
 
 
 if __name__ == "__main__":
