@@ -1,0 +1,31 @@
+# Secretos y variables de entorno
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets.toml
+**/.streamlit/secrets.toml
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+ENV/
+
+# Cachés de Python y pruebas
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editores, sistema operativo y temporales
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.tmp_home/
