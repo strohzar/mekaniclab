@@ -44,7 +44,20 @@ from core.tutor_ia import (
     api_key_configurada,
     obtener_api_key,
 )
-from core.vigas import calcular_propiedades_seccion, calcular_viga_singularidad
+from core.unidades import (
+    UNIDADES_CARGA_DIST,
+    UNIDADES_ESFUERZO,
+    UNIDADES_FUERZA,
+    UNIDADES_LONGITUD,
+    UNIDADES_MOMENTO,
+    convertir_carga_distribuida,
+    convertir_esfuerzo,
+    convertir_fuerza,
+    convertir_longitud,
+    convertir_momento,
+    unidades_canonicas_modulo,
+)
+from core.vigas import calcular_propiedades_seccion, calcular_viga_singularidad, convertir_poleas_a_cargas
 
 __all__ = [
     "calcular_cilindro_presion",
@@ -53,6 +66,18 @@ __all__ = [
     "obtener_base_local",
     "calcular_propiedades_seccion",
     "calcular_viga_singularidad",
+    "convertir_poleas_a_cargas",
+    "UNIDADES_CARGA_DIST",
+    "UNIDADES_ESFUERZO",
+    "UNIDADES_FUERZA",
+    "UNIDADES_LONGITUD",
+    "UNIDADES_MOMENTO",
+    "convertir_carga_distribuida",
+    "convertir_esfuerzo",
+    "convertir_fuerza",
+    "convertir_longitud",
+    "convertir_momento",
+    "unidades_canonicas_modulo",
     "calcular_mohr_2d",
     "calcular_esfuerzos_rotados",
     "calcular_criterios_falla",

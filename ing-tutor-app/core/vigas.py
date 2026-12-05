@@ -670,6 +670,91 @@ def _evaluar_esfuerzos_en_punto(
     }
 
 
+def convertir_poleas_a_cargas(
+    poleas: list[dict[str, Any]],
+    longitud: float,
+    unidades: str = "MPa",
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Convierte poleas de correa y engranes en cargas puntuales + torques equivalentes."""
+    if unidades not in UNIDADES_VALIDAS:
+        raise ValueError(f"Unidades inválidas '{unidades}'. Permitidos: {UNIDADES_VALIDAS}.")
+    largo = _validar_numero_finito(longitud, "longitud")
+    if largo <= 0.0:
+        raise ValueError("La longitud de la viga debe ser > 0.")
+
+    factor_r = 1e-3 if unidades == "MPa" else (1.0 / 12.0)
+    cargas_eq: list[dict[str, Any]] = []
+    resumen_poleas: list[dict[str, Any]] = []
+
+    for idx, pol in enumerate(poleas, start=1):
+        if not isinstance(pol, dict):
+            raise ValueError(f"La polea #{idx} debe ser un diccionario.")
+        etiqueta = str(pol.get("etiqueta") or f"Polea {idx}").strip() or f"Polea {idx}"
+        modo = str(pol.get("modo") or "correa").strip().lower()
+        if modo not in ("correa", "engrane"):
+            raise ValueError(f"Modo inválido '{modo}' en '{etiqueta}'. Permitidos: ('correa', 'engrane').")
+
+        x_pos = _validar_numero_finito(pol.get("x"), f"{etiqueta}.x")  # type: ignore[arg-type]
+        if x_pos < -_TOL or x_pos > largo + _TOL:
+            raise ValueError(f"'{etiqueta}' en x={x_pos:g} está fuera del rango [0, {largo:g}].")
+        x_pos = float(min(max(x_pos, 0.0), largo))
+
+        diametro = _validar_numero_finito(pol.get("diametro"), f"{etiqueta}.diametro")  # type: ignore[arg-type]
+        if diametro <= 0.0:
+            raise ValueError(f"El diámetro de '{etiqueta}' debe ser estrictamente positivo (> 0).")
+
+        direccion = str(pol.get("direccion_fuerza") or "-y").strip().lower()
+        if direccion not in ("-y", "+y"):
+            raise ValueError(f"Dirección inválida '{direccion}' en '{etiqueta}'. Use '-y' o '+y'.")
+        signo_f = -1.0 if direccion == "-y" else 1.0
+
+        sentido_raw = pol.get("sentido_torque", 1)
+        sentido_torque = 1.0 if float(sentido_raw) >= 0.0 else -1.0
+        r_len = 0.5 * diametro * factor_r
+
+        f_r: float | None = None
+        if modo == "correa":
+            t1 = _validar_numero_finito(pol.get("t1"), f"{etiqueta}.t1")  # type: ignore[arg-type]
+            t2 = _validar_numero_finito(pol.get("t2"), f"{etiqueta}.t2")  # type: ignore[arg-type]
+            if t1 < 0.0 or t2 < 0.0:
+                raise ValueError(f"Las tensiones de correa T1 y T2 en '{etiqueta}' deben ser >= 0.")
+            f_mag = t1 + t2
+            f_y = signo_f * f_mag
+            torque = sentido_torque * (t1 - t2) * r_len
+        else:
+            ft = _validar_numero_finito(pol.get("fuerza_tangencial"), f"{etiqueta}.fuerza_tangencial")  # type: ignore[arg-type]
+            phi_deg = _validar_numero_finito(pol.get("angulo_presion_deg", 20.0), f"{etiqueta}.angulo_presion_deg")  # type: ignore[arg-type]
+            if ft < 0.0:
+                raise ValueError(f"La fuerza tangencial Ft en '{etiqueta}' debe ser >= 0.")
+            if phi_deg < 0.0 or phi_deg > 45.0:
+                raise ValueError(f"El ángulo de presión φ en '{etiqueta}' debe estar en [0°, 45°].")
+            f_r = float(ft * np.tan(np.radians(phi_deg)))
+            f_mag = float(np.hypot(ft, f_r))
+            f_y = signo_f * f_mag
+            torque = sentido_torque * ft * r_len
+
+        if abs(f_y) > 1e-12:
+            cargas_eq.append({"tipo": "puntual", "x": x_pos, "valor": float(f_y)})
+        if abs(torque) > 1e-12:
+            cargas_eq.append({"tipo": "torque", "x": x_pos, "valor": float(torque)})
+
+        resumen_item: dict[str, Any] = {
+            "etiqueta": etiqueta,
+            "modo": modo,
+            "x": x_pos,
+            "diametro": float(diametro),
+            "direccion_fuerza": direccion,
+            "sentido_torque": int(sentido_torque),
+            "f_y": float(f_y),
+            "torque": float(torque),
+        }
+        if f_r is not None:
+            resumen_item["f_r"] = f_r
+        resumen_poleas.append(resumen_item)
+
+    return cargas_eq, resumen_poleas
+
+
 def calcular_viga_singularidad(
     longitud: float,
     apoyos: list[dict[str, Any]],
@@ -679,6 +764,7 @@ def calcular_viga_singularidad(
     unidades: str = "MPa",
     num_puntos: int = 241,
     *,
+    poleas: list[dict[str, Any]] | None = None,
     syc: float | None = None,
     sut: float | None = None,
     suc: float | None = None,
@@ -701,8 +787,14 @@ def calcular_viga_singularidad(
         if limite_fluencia <= 0.0:
             raise ValueError("El límite de fluencia 'sy' debe ser estrictamente positivo (> 0).")
 
+    cargas_eq_poleas: list[dict[str, Any]] = []
+    resumen_poleas: list[dict[str, Any]] = []
+    if poleas:
+        cargas_eq_poleas, resumen_poleas = convertir_poleas_a_cargas(poleas, largo, unidades=unidades)
+    cargas_totales = list(cargas) + cargas_eq_poleas
+
     props_sec = calcular_propiedades_seccion(seccion)
-    apoyos_norm, cargas_norm = _normalizar_apoyos_y_cargas(largo, apoyos, cargas)
+    apoyos_norm, cargas_norm = _normalizar_apoyos_y_cargas(largo, apoyos, cargas_totales)
     reacciones = _calcular_reacciones(largo, apoyos_norm, cargas_norm)
 
     if unidades == "MPa":
@@ -780,6 +872,7 @@ def calcular_viga_singularidad(
             "longitud": float(largo),
             "apoyos": apoyos_norm,
             "cargas": cargas_norm,
+            "poleas": resumen_poleas,
             "seccion": seccion,
             "sy": limite_fluencia,
             "syc": syc,
@@ -827,6 +920,7 @@ def calcular_viga_singularidad(
         },
         "punto_critico": punto_critico,
         "candidatos_resumen": list(mejor_por_categoria.values()),
+        "poleas": resumen_poleas,
         "advertencias": advertencias,
         "mohr_2d": mohr_2d,
     }

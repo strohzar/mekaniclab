@@ -44,7 +44,20 @@ from core.materiales import (  # noqa: E402
 from core.modelos_json import cargar_modelo_json, serializar_modelo_json  # noqa: E402
 from core.mohr import calcular_mohr_2d  # noqa: E402
 from core.tutor_ia import MODELO_POR_DEFECTO, TutorIA, TutorIAError  # noqa: E402
-from core.vigas import calcular_viga_singularidad  # noqa: E402
+from core.unidades import (  # noqa: E402
+    UNIDADES_CARGA_DIST,
+    UNIDADES_ESFUERZO,
+    UNIDADES_FUERZA,
+    UNIDADES_LONGITUD,
+    UNIDADES_MOMENTO,
+    convertir_carga_distribuida,
+    convertir_esfuerzo,
+    convertir_fuerza,
+    convertir_longitud,
+    convertir_momento,
+    unidades_canonicas_modulo,
+)
+from core.vigas import calcular_viga_singularidad, convertir_poleas_a_cargas  # noqa: E402
 from ui.graficos import (  # noqa: E402
     crear_grafico_circulo_mohr,
     crear_grafico_dcl_viga,
@@ -190,6 +203,50 @@ PRESETS_VIGAS: dict[str, dict[str, Any]] = {
         "vig_sy": 250.0,
         "vig_cargas_tabla": [
             {"tipo": "puntual", "valor": -30.0, "valor_fin": None, "x_inicio": 2.0, "x_fin": 2.0},
+        ],
+    },
+    "eje_poleas": {
+        "nombre": "Shigley — Eje con 2 poleas (MPa)",
+        "vig_unidades": "MPa",
+        "vig_longitud": 1.2,
+        "vig_apoyo_modo": "simplemente_apoyada",
+        "vig_apoyo_a_tipo": "pasador",
+        "vig_apoyo_b_tipo": "rodillo",
+        "vig_xa": 0.0,
+        "vig_xb": 1.2,
+        "vig_sec_tipo": "circular_maciza",
+        "vig_b": 100.0,
+        "vig_h": 200.0,
+        "vig_d": 50.0,
+        "vig_do": 60.0,
+        "vig_di": 40.0,
+        "vig_bf": 120.0,
+        "vig_tf": 15.0,
+        "vig_tw": 6.0,
+        "vig_usar_sy": True,
+        "vig_sy": 320.0,
+        "vig_cargas_tabla": [],
+        "vig_poleas": [
+            {
+                "etiqueta": "Polea C",
+                "modo": "correa",
+                "x": 0.4,
+                "diametro": 200.0,
+                "t1": 6.0,
+                "t2": 2.0,
+                "direccion_fuerza": "-y",
+                "sentido_torque": 1,
+            },
+            {
+                "etiqueta": "Polea D",
+                "modo": "correa",
+                "x": 0.9,
+                "diametro": 300.0,
+                "t1": 4.5,
+                "t2": 1.8333,
+                "direccion_fuerza": "-y",
+                "sentido_torque": -1,
+            },
         ],
     },
 }
@@ -595,6 +652,19 @@ def _inicializar_estado() -> None:
         "vig_q_valor_fin": -10.0,
         "vig_q_x": 2.0,
         "vig_q_x_fin": 4.0,
+        "vig_apoyo_a_tipo": "pasador",
+        "vig_apoyo_b_tipo": "rodillo",
+        "vig_poleas": [],
+        "vig_pol_etq": "Polea C",
+        "vig_pol_modo": "correa",
+        "vig_pol_x": 0.5,
+        "vig_pol_diam": 200.0,
+        "vig_pol_t1": 5.0,
+        "vig_pol_t2": 1.5,
+        "vig_pol_ft": 4.0,
+        "vig_pol_phi": 20.0,
+        "vig_pol_dir": "-y",
+        "vig_pol_sent": 1,
         "c3d_libre_eje": "+x",
         "c3d_libre_len": 1.0,
         "c3d_libre_etq": "",
@@ -617,7 +687,16 @@ def _inicializar_estado() -> None:
     }
     for clave, valor in extras_ui.items():
         if clave not in st.session_state:
-            st.session_state[clave] = valor
+            st.session_state[clave] = copy.deepcopy(valor) if isinstance(valor, list) else valor
+
+    # Selectores flexibles de unidades por magnitud (sin cambiar defaults existentes)
+    for pref_u, sist_u in (
+        ("", st.session_state.get("unidades", "MPa")),
+        ("cil_", st.session_state.get("cil_unidades", "MPa")),
+        ("vig_", st.session_state.get("vig_unidades", "MPa")),
+        ("c3d_", st.session_state.get("c3d_unidades", "ksi")),
+    ):
+        _sincronizar_unidades_modulo(pref_u, str(sist_u), solo_si_faltan=True)
     # Por defecto al iniciar manualmente antes de pulsar un preset, dejar 3D listo para sugerir crítico #1
     if "c3d_insp_auto_crit_init" not in st.session_state:
         st.session_state["c3d_insp_auto_crit"] = True
@@ -630,6 +709,54 @@ def _obtener_api_key_sesion() -> str | None:
     if limpia in {"", "tu_clave_aqui", "your_api_key_here"}:
         return None
     return limpia
+
+
+def _sincronizar_unidades_modulo(prefijo: str, sistema: str, solo_si_faltan: bool = False) -> None:
+    """Fija los selectores de unidades del módulo a las unidades canónicas de `'MPa'` o `'ksi'`."""
+    sist = "MPa" if sistema == "MPa" else "ksi"
+    asignaciones: dict[str, str] = {}
+    if prefijo == "":
+        can = unidades_canonicas_modulo("mohr_2d", sist)
+        asignaciones = {"mohr_u_esf": can["esfuerzo"], "u_mat": can["esfuerzo"]}
+    elif prefijo == "cil_":
+        can = unidades_canonicas_modulo("cilindro_presion", sist)
+        asignaciones = {
+            "cil_u_ri": can["longitud"],
+            "cil_u_t": can["longitud"],
+            "cil_u_p": can["esfuerzo"],
+            "cil_u_f": can["fuerza"],
+            "cil_u_tq": can["momento"],
+            "cil_u_mat": can["esfuerzo"],
+        }
+    elif prefijo == "vig_":
+        can = unidades_canonicas_modulo("viga_eje", sist)
+        asignaciones = {
+            "vig_u_len": can["longitud_viga"],
+            "vig_u_xa": can["longitud_viga"],
+            "vig_u_xb": can["longitud_viga"],
+            "vig_u_sec": can["longitud_sec"],
+            "vig_q_u_val": can["fuerza"],
+            "vig_q_u_dist": can["distribuida"],
+            "vig_q_u_mom": can["momento"],
+            "vig_q_u_x": can["longitud_viga"],
+            "vig_pol_u_x": can["longitud_viga"],
+            "vig_pol_u_d": can["longitud_sec"],
+            "vig_pol_u_f": can["fuerza"],
+            "vig_u_mat": can["esfuerzo"],
+        }
+    elif prefijo == "c3d_":
+        can = unidades_canonicas_modulo("combinado_3d", sist)
+        asignaciones = {
+            "c3d_u_tramo": can["longitud_tramo"],
+            "c3d_u_sec": can["longitud_sec"],
+            "c3d_ql_u_f": can["fuerza"],
+            "c3d_ql_u_m": can["momento"],
+            "c3d_ql_u_coord": can["longitud_tramo"],
+            "c3d_u_mat": can["esfuerzo"],
+        }
+    for clave, valor in asignaciones.items():
+        if not solo_si_faltan or clave not in st.session_state:
+            st.session_state[clave] = valor
 
 
 def _limpiar_tutor(prefijo: str = "tutor") -> None:
@@ -826,6 +953,7 @@ def _aplicar_revision_a_mohr() -> None:
 
     st.session_state["extraccion_pendiente"] = None
     _limpiar_claves_revision()
+    _sincronizar_unidades_modulo("", str(st.session_state.get("unidades", "MPa")))
     st.session_state["tutor_explicacion"] = None
     st.session_state["tutor_explicacion_firma"] = None
     st.session_state["mohr_analisis_activo"] = True
@@ -862,6 +990,7 @@ def _aplicar_revision_a_cilindro() -> None:
 
     st.session_state["extraccion_pendiente"] = None
     _limpiar_claves_revision()
+    _sincronizar_unidades_modulo("cil_", str(st.session_state.get("cil_unidades", "MPa")))
     st.session_state["cil_tutor_explicacion"] = None
     st.session_state["cil_tutor_explicacion_firma"] = None
     st.session_state["cil_r_eval_auto_crit"] = True
@@ -880,6 +1009,7 @@ def _aplicar_preset_cilindro(clave_preset: str) -> None:
         if clave != "nombre":
             st.session_state[clave] = valor
     _resetear_diseno_estatico("cil_", float(datos["cil_sy"]), str(datos["cil_unidades"]))
+    _sincronizar_unidades_modulo("cil_", str(datos["cil_unidades"]))
     st.session_state["cil_r_eval_auto_crit"] = True
     st.session_state["cil_ultimo_clic_fig"] = None
     st.session_state["cil_analisis_activo"] = True
@@ -909,25 +1039,25 @@ def _asegurar_geometria_seccion_viga() -> None:
             st.session_state[clave] = val_def
 
     h_val = float(st.session_state["vig_h"])
-    if h_val < 0.5:
+    if h_val <= 0.0:
         h_val = defaults["h"]
         st.session_state["vig_h"] = h_val
     tf_val = float(st.session_state["vig_tf"])
     if h_val <= 2.0 * tf_val:
-        st.session_state["vig_tf"] = max(0.05, round(0.1 * h_val, 3))
+        st.session_state["vig_tf"] = max(0.001, round(0.1 * h_val, 4))
 
     bf_val = float(st.session_state["vig_bf"])
-    if bf_val < 0.5:
+    if bf_val <= 0.0:
         bf_val = defaults["bf"]
         st.session_state["vig_bf"] = bf_val
     tw_val = float(st.session_state["vig_tw"])
     if bf_val <= tw_val:
-        st.session_state["vig_tw"] = max(0.05, round(0.1 * bf_val, 3))
+        st.session_state["vig_tw"] = max(0.001, round(0.1 * bf_val, 4))
 
     do_val = float(st.session_state["vig_do"])
     di_val = float(st.session_state["vig_di"])
     if di_val >= do_val:
-        st.session_state["vig_di"] = max(0.05, round(0.6 * do_val, 3))
+        st.session_state["vig_di"] = max(0.001, round(0.6 * do_val, 4))
 
 
 def _aplicar_preset_viga(clave_preset: str) -> None:
@@ -935,7 +1065,11 @@ def _aplicar_preset_viga(clave_preset: str) -> None:
     datos = PRESETS_VIGAS[clave_preset]
     for clave, valor in datos.items():
         if clave != "nombre":
-            st.session_state[clave] = list(valor) if isinstance(valor, list) else valor
+            st.session_state[clave] = copy.deepcopy(valor) if isinstance(valor, list) else valor
+    st.session_state["vig_poleas"] = copy.deepcopy(datos.get("vig_poleas", []))
+    st.session_state["vig_apoyo_a_tipo"] = str(datos.get("vig_apoyo_a_tipo", "pasador"))
+    st.session_state["vig_apoyo_b_tipo"] = str(datos.get("vig_apoyo_b_tipo", "rodillo"))
+    _sincronizar_unidades_modulo("vig_", str(datos["vig_unidades"]))
     _asegurar_geometria_seccion_viga()
     _resetear_diseno_estatico("vig_", float(datos["vig_sy"]), str(datos["vig_unidades"]))
     st.session_state.pop("vig_cargas_borrador", None)
@@ -948,8 +1082,11 @@ def _aplicar_revision_a_viga() -> None:
     unidades = st.session_state.get("rev_unidades", "MPa")
     longitud = max(0.1, float(st.session_state.get("rev_vig_longitud", 4.0)))
     st.session_state["vig_unidades"] = unidades if unidades in ("MPa", "ksi") else "MPa"
+    _sincronizar_unidades_modulo("vig_", str(st.session_state["vig_unidades"]))
     st.session_state["vig_longitud"] = longitud
     st.session_state["vig_apoyo_modo"] = st.session_state.get("rev_vig_apoyo_modo", "simplemente_apoyada")
+    st.session_state["vig_apoyo_a_tipo"] = "pasador"
+    st.session_state["vig_apoyo_b_tipo"] = "rodillo"
     st.session_state["vig_xa"] = min(max(float(st.session_state.get("rev_vig_xa", 0.0)), 0.0), longitud)
     xb = min(max(float(st.session_state.get("rev_vig_xb", longitud)), 0.0), longitud)
     if abs(xb - st.session_state["vig_xa"]) < 1e-6:
@@ -965,6 +1102,7 @@ def _aplicar_revision_a_viga() -> None:
     cargas_rev = st.session_state.get("rev_vig_cargas") or []
     if cargas_rev:
         st.session_state["vig_cargas_tabla"] = [dict(c) for c in cargas_rev]
+    st.session_state["vig_poleas"] = []
     st.session_state.pop("vig_cargas_borrador", None)
     st.session_state["vig_editor_version"] = int(st.session_state.get("vig_editor_version", 0)) + 1
 
@@ -996,23 +1134,23 @@ def _asegurar_geometria_seccion_3d() -> None:
     do_val = float(st.session_state["c3d_do"])
     di_val = float(st.session_state["c3d_di"])
     if di_val >= do_val:
-        st.session_state["c3d_di"] = max(0.05, round(0.6 * do_val, 3))
+        st.session_state["c3d_di"] = max(0.001, round(0.6 * do_val, 4))
 
     h_val = float(st.session_state["c3d_h"])
-    if h_val < 0.5:
+    if h_val <= 0.0:
         h_val = defaults["h"]
         st.session_state["c3d_h"] = h_val
     tf_val = float(st.session_state["c3d_tf"])
     if h_val <= 2.0 * tf_val:
-        st.session_state["c3d_tf"] = max(0.05, round(0.1 * h_val, 3))
+        st.session_state["c3d_tf"] = max(0.001, round(0.1 * h_val, 4))
 
     bf_val = float(st.session_state["c3d_bf"])
-    if bf_val < 0.5:
+    if bf_val <= 0.0:
         bf_val = defaults["bf"]
         st.session_state["c3d_bf"] = bf_val
     tw_val = float(st.session_state["c3d_tw"])
     if bf_val <= tw_val:
-        st.session_state["c3d_tw"] = max(0.05, round(0.1 * bf_val, 3))
+        st.session_state["c3d_tw"] = max(0.001, round(0.1 * bf_val, 4))
 
     if "c3d_tramos" not in st.session_state or not isinstance(st.session_state["c3d_tramos"], list):
         st.session_state["c3d_tramos"] = copy.deepcopy(PRESETS_3D["beer_p873_h"]["c3d_tramos"])
@@ -1071,6 +1209,7 @@ def _aplicar_preset_3d(clave_preset: str) -> None:
         if clave != "nombre":
             st.session_state[clave] = copy.deepcopy(valor) if isinstance(valor, list) else valor
     _asegurar_geometria_seccion_3d()
+    _sincronizar_unidades_modulo("c3d_", str(datos["c3d_unidades"]))
     _resetear_diseno_estatico("c3d_", float(datos["c3d_sy"]), str(datos["c3d_unidades"]))
     st.session_state.pop("c3d_cargas_borrador", None)
     st.session_state.pop("c3d_tramos_borrador", None)
@@ -1083,6 +1222,7 @@ def _aplicar_revision_a_3d() -> None:
     """Callback que confirma los datos verificados de Combinados 3D y los envía al módulo 3D."""
     unidades = st.session_state.get("rev_unidades", "ksi")
     st.session_state["c3d_unidades"] = unidades if unidades in ("MPa", "ksi") else "ksi"
+    _sincronizar_unidades_modulo("c3d_", str(st.session_state["c3d_unidades"]))
     st.session_state["c3d_eje_corte"] = st.session_state.get("rev_c3d_eje_corte", "+y")
     st.session_state["c3d_ox"] = float(st.session_state.get("rev_c3d_ox", 0.0))
     st.session_state["c3d_oy"] = float(st.session_state.get("rev_c3d_oy", 0.0))
@@ -1146,6 +1286,7 @@ def _enviar_punto_a_mohr(res_mohr: dict[str, Any], origen_texto: str) -> None:
     ent_mohr = res_mohr["entradas"]
     falla_mohr = res_mohr.get("falla") or {}
     st.session_state["unidades"] = ent_mohr["unidades"]
+    _sincronizar_unidades_modulo("", str(ent_mohr["unidades"]))
     st.session_state["sigma_x"] = float(ent_mohr.get("sigma_x_nominal", ent_mohr["sigma_x"]))
     st.session_state["sigma_y"] = float(ent_mohr.get("sigma_y_nominal", ent_mohr["sigma_y"]))
     st.session_state["tau_xy"] = float(ent_mohr.get("tau_xy_nominal", ent_mohr["tau_xy"]))
@@ -1216,6 +1357,7 @@ def _aplicar_preset(clave_preset: str) -> None:
     for clave in ("unidades", "sigma_x", "sigma_y", "tau_xy", "theta_deg", "usar_sy", "sy"):
         st.session_state[clave] = datos[clave]
     _resetear_diseno_estatico("", float(datos["sy"]), str(datos["unidades"]))
+    _sincronizar_unidades_modulo("", str(datos["unidades"]))
     st.session_state["mohr_analisis_activo"] = True
 
 
@@ -1260,6 +1402,7 @@ def _resetear_diseno_estatico(prefijo: str, sy_default: float, unidades: str) ->
     st.session_state[f"{prefijo}kt_preset"] = "Sin concentrador (Kt = 1.00, Kts = 1.00)"
     st.session_state[f"{prefijo}kt"] = 1.0
     st.session_state[f"{prefijo}kts"] = 1.0
+    st.session_state[f"{prefijo}u_mat"] = str(unidades)
 
 
 def _fijar_theta(valor_deg: float) -> None:
@@ -1296,19 +1439,25 @@ def _seleccionar_seccion_viga(sec_tipo: str) -> None:
     _asegurar_geometria_seccion_viga()
 
 
-def _agregar_carga_rapida_viga(longitud: float) -> None:
-    """Callback del constructor rápido para añadir una carga en Vigas sin editar tablas."""
+def _agregar_carga_rapida_viga(longitud_canon: float) -> None:
+    """Callback del constructor rápido para añadir una carga en Vigas convirtiendo a unidades canónicas."""
     base = st.session_state.get("vig_cargas_borrador") or st.session_state.get("vig_cargas_tabla") or []
     lista = copy.deepcopy(list(base))
+    can = unidades_canonicas_modulo("viga_eje", str(st.session_state.get("vig_unidades", "MPa")))
     tipo = str(st.session_state.get("vig_q_tipo", "puntual"))
-    val = float(st.session_state.get("vig_q_valor", -10.0))
-    x_ini = float(min(max(float(st.session_state.get("vig_q_x", 0.0)), 0.0), longitud))
+    val_raw = float(st.session_state.get("vig_q_valor", -10.0))
+    u_x = str(st.session_state.get("vig_q_u_x", can["longitud_viga"]))
+    x_ini_raw = convertir_longitud(float(st.session_state.get("vig_q_x", 0.0)), u_x, can["longitud_viga"])
+    x_ini = float(min(max(x_ini_raw, 0.0), longitud_canon))
     if tipo == "distribuida":
-        x_fin = float(min(max(float(st.session_state.get("vig_q_x_fin", longitud)), x_ini + 0.05), longitud))
+        u_dist_in = str(st.session_state.get("vig_q_u_dist", can["distribuida"]))
+        val = convertir_carga_distribuida(val_raw, u_dist_in, can["distribuida"])
+        val_fin = convertir_carga_distribuida(float(st.session_state.get("vig_q_valor_fin", val_raw)), u_dist_in, can["distribuida"])
+        x_fin_raw = convertir_longitud(float(st.session_state.get("vig_q_x_fin", longitud_canon)), u_x, can["longitud_viga"])
+        x_fin = float(min(max(x_fin_raw, x_ini + 0.05), longitud_canon))
         if x_fin <= x_ini:
-            x_ini = max(0.0, longitud - 0.5)
-            x_fin = longitud
-        val_fin = float(st.session_state.get("vig_q_valor_fin", val))
+            x_ini = max(0.0, longitud_canon - 0.5)
+            x_fin = longitud_canon
         lista.append(
             {
                 "tipo": "distribuida",
@@ -1319,6 +1468,12 @@ def _agregar_carga_rapida_viga(longitud: float) -> None:
             }
         )
     else:
+        if tipo in ("momento", "torque"):
+            u_mom_in = str(st.session_state.get("vig_q_u_mom", can["momento"]))
+            val = convertir_momento(val_raw, u_mom_in, can["momento"])
+        else:
+            u_f_in = str(st.session_state.get("vig_q_u_val", can["fuerza"]))
+            val = convertir_fuerza(val_raw, u_f_in, can["fuerza"])
         lista.append(
             {
                 "tipo": tipo,
@@ -1333,6 +1488,45 @@ def _agregar_carga_rapida_viga(longitud: float) -> None:
     st.session_state["vig_editor_version"] = int(st.session_state.get("vig_editor_version", 0)) + 1
 
 
+def _agregar_polea_viga(longitud_canon: float) -> None:
+    """Agrega una polea o engrane sobre el eje convirtiendo sus magnitudes a unidades canónicas."""
+    lista = copy.deepcopy(list(st.session_state.get("vig_poleas") or []))
+    can = unidades_canonicas_modulo("viga_eje", str(st.session_state.get("vig_unidades", "MPa")))
+    modo = str(st.session_state.get("vig_pol_modo", "correa"))
+    etq = str(st.session_state.get("vig_pol_etq") or "").strip() or (
+        f"Engrane {len(lista) + 1}" if modo == "engrane" else f"Polea {len(lista) + 1}"
+    )
+    u_x = str(st.session_state.get("vig_pol_u_x", can["longitud_viga"]))
+    u_d = str(st.session_state.get("vig_pol_u_d", can["longitud_sec"]))
+    u_f = str(st.session_state.get("vig_pol_u_f", can["fuerza"]))
+    x_pos = min(max(convertir_longitud(float(st.session_state.get("vig_pol_x", 0.5)), u_x, can["longitud_viga"]), 0.0), longitud_canon)
+    diam = max(1e-3, convertir_longitud(float(st.session_state.get("vig_pol_diam", 200.0)), u_d, can["longitud_sec"]))
+    item: dict[str, Any] = {
+        "etiqueta": etq,
+        "modo": modo,
+        "x": float(x_pos),
+        "diametro": float(diam),
+        "direccion_fuerza": str(st.session_state.get("vig_pol_dir", "-y")),
+        "sentido_torque": int(st.session_state.get("vig_pol_sent", 1)),
+    }
+    if modo == "correa":
+        item["t1"] = max(0.0, convertir_fuerza(float(st.session_state.get("vig_pol_t1", 5.0)), u_f, can["fuerza"]))
+        item["t2"] = max(0.0, convertir_fuerza(float(st.session_state.get("vig_pol_t2", 1.5)), u_f, can["fuerza"]))
+    else:
+        item["fuerza_tangencial"] = max(0.0, convertir_fuerza(float(st.session_state.get("vig_pol_ft", 4.0)), u_f, can["fuerza"]))
+        item["angulo_presion_deg"] = float(min(max(float(st.session_state.get("vig_pol_phi", 20.0)), 0.0), 45.0))
+    lista.append(item)
+    st.session_state["vig_poleas"] = lista
+
+
+def _eliminar_polea_viga(idx: int) -> None:
+    """Elimina una polea o engrane montado sobre el eje."""
+    lista = copy.deepcopy(list(st.session_state.get("vig_poleas") or []))
+    if 0 <= idx < len(lista):
+        lista.pop(idx)
+    st.session_state["vig_poleas"] = lista
+
+
 def _eliminar_carga_viga(idx: int) -> None:
     """Elimina una carga de Vigas desde el resumen visual."""
     base = st.session_state.get("vig_cargas_borrador") or st.session_state.get("vig_cargas_tabla") or []
@@ -1345,10 +1539,14 @@ def _eliminar_carga_viga(idx: int) -> None:
 
 
 def _construir_tramos_desde_plantilla_3d(plantilla: str) -> list[dict[str, Any]]:
-    """Genera los tramos 3D conectados desde los controles simplificados de la plantilla."""
+    """Genera los tramos 3D conectados convirtiendo longitudes desde la unidad seleccionada."""
+    can = unidades_canonicas_modulo("combinado_3d", str(st.session_state.get("c3d_unidades", "ksi")))
+    u_tramo = str(st.session_state.get("c3d_u_tramo", can["longitud_tramo"]))
+
     def _seg(etq: str, eje: str, largo: float) -> dict[str, Any]:
         ux, uy, uz = _EJES_UNITARIOS_3D.get(eje, (1.0, 0.0, 0.0))
-        l_pos = max(0.05, float(largo))
+        l_conv = convertir_longitud(max(0.001, float(largo)), u_tramo, can["longitud_tramo"])
+        l_pos = max(0.01, float(l_conv))
         return {"etiqueta": etq, "dx": ux * l_pos, "dy": uy * l_pos, "dz": uz * l_pos}
 
     l1 = float(st.session_state.get("c3d_tpl_l1", 1.0))
@@ -1395,11 +1593,14 @@ def _seleccionar_seccion_3d(sec_tipo: str) -> None:
 
 
 def _agregar_tramo_libre_3d() -> None:
-    """Agrega un tramo conectado en modo Libre por Tramos."""
+    """Agrega un tramo conectado en modo Libre por Tramos convirtiendo a la unidad canónica."""
     base = st.session_state.get("c3d_tramos_borrador") or st.session_state.get("c3d_tramos") or []
     lista = copy.deepcopy(list(base))
+    can = unidades_canonicas_modulo("combinado_3d", str(st.session_state.get("c3d_unidades", "ksi")))
+    u_tramo = str(st.session_state.get("c3d_u_tramo", can["longitud_tramo"]))
     eje = str(st.session_state.get("c3d_libre_eje", "+x"))
-    largo = max(0.05, float(st.session_state.get("c3d_libre_len", 1.0)))
+    largo_raw = max(0.001, float(st.session_state.get("c3d_libre_len", 1.0)))
+    largo = max(0.01, convertir_longitud(largo_raw, u_tramo, can["longitud_tramo"]))
     etq = str(st.session_state.get("c3d_libre_etq") or "").strip() or f"Tramo {len(lista) + 1}"
     ux, uy, uz = _EJES_UNITARIOS_3D.get(eje, (1.0, 0.0, 0.0))
     lista.append({"etiqueta": etq, "dx": ux * largo, "dy": uy * largo, "dz": uz * largo})
@@ -1421,17 +1622,21 @@ def _eliminar_tramo_3d(idx: int) -> None:
 
 
 def _agregar_carga_guiada_3d(nodos_geo: list[list[float]]) -> None:
-    """Agrega una carga 3D desde el constructor guiado sin requerir edición tabular."""
+    """Agrega una carga 3D desde el constructor guiado convirtiendo unidades."""
     base = st.session_state.get("c3d_cargas_borrador") or st.session_state.get("c3d_cargas") or []
     lista = copy.deepcopy(list(base))
+    can = unidades_canonicas_modulo("combinado_3d", str(st.session_state.get("c3d_unidades", "ksi")))
+    u_coord_in = str(st.session_state.get("c3d_ql_u_coord", can["longitud_tramo"]))
+    u_f_in = str(st.session_state.get("c3d_ql_u_f", can["fuerza"]))
+    u_m_in = str(st.session_state.get("c3d_ql_u_m", can["momento"]))
 
     etq = str(st.session_state.get("c3d_ql_etq") or "").strip() or f"F{len(lista) + 1}"
     sel_nodo = st.session_state.get("c3d_ql_nodo", -1)
     if sel_nodo == "custom":
         pt_d = [
-            float(st.session_state.get("c3d_ql_dx", 0.0)),
-            float(st.session_state.get("c3d_ql_dy", 0.0)),
-            float(st.session_state.get("c3d_ql_dz", 0.0)),
+            convertir_longitud(float(st.session_state.get("c3d_ql_dx", 0.0)), u_coord_in, can["longitud_tramo"]),
+            convertir_longitud(float(st.session_state.get("c3d_ql_dy", 0.0)), u_coord_in, can["longitud_tramo"]),
+            convertir_longitud(float(st.session_state.get("c3d_ql_dz", 0.0)), u_coord_in, can["longitud_tramo"]),
         ]
         nodo_idx_val: int | None = None
     else:
@@ -1444,7 +1649,7 @@ def _agregar_carga_guiada_3d(nodos_geo: list[list[float]]) -> None:
     modo_ql = str(st.session_state.get("c3d_ql_modo", "eje"))
     if modo_ql == "eje":
         eje = str(st.session_state.get("c3d_ql_eje", "-y"))
-        mag = float(st.session_state.get("c3d_ql_mag", 5.0))
+        mag = convertir_fuerza(float(st.session_state.get("c3d_ql_mag", 5.0)), u_f_in, can["fuerza"])
         ux, uy, uz = _EJES_UNITARIOS_3D.get(eje, (0.0, -1.0, 0.0))
         nueva: dict[str, Any] = {
             "etiqueta": etq,
@@ -1456,12 +1661,12 @@ def _agregar_carga_guiada_3d(nodos_geo: list[list[float]]) -> None:
         nueva = {
             "etiqueta": etq,
             "modo": "direccion",
-            "magnitud": float(st.session_state.get("c3d_ql_mag", 5.0)),
+            "magnitud": convertir_fuerza(float(st.session_state.get("c3d_ql_mag", 5.0)), u_f_in, can["fuerza"]),
             "punto_aplicacion": pt_d,
             "punto_destino": [
-                float(st.session_state.get("c3d_ql_ex", 0.0)),
-                float(st.session_state.get("c3d_ql_ey", 0.0)),
-                float(st.session_state.get("c3d_ql_ez", -1.0)),
+                convertir_longitud(float(st.session_state.get("c3d_ql_ex", 0.0)), u_coord_in, can["longitud_tramo"]),
+                convertir_longitud(float(st.session_state.get("c3d_ql_ey", 0.0)), u_coord_in, can["longitud_tramo"]),
+                convertir_longitud(float(st.session_state.get("c3d_ql_ez", -1.0)), u_coord_in, can["longitud_tramo"]),
             ],
         }
     elif modo_ql == "momento":
@@ -1469,9 +1674,9 @@ def _agregar_carga_guiada_3d(nodos_geo: list[list[float]]) -> None:
             "etiqueta": etq,
             "modo": "momento",
             "componentes": [
-                float(st.session_state.get("c3d_ql_fx", 0.0)),
-                float(st.session_state.get("c3d_ql_fy", 0.0)),
-                float(st.session_state.get("c3d_ql_fz", 0.0)),
+                convertir_momento(float(st.session_state.get("c3d_ql_fx", 0.0)), u_m_in, can["momento"]),
+                convertir_momento(float(st.session_state.get("c3d_ql_fy", 0.0)), u_m_in, can["momento"]),
+                convertir_momento(float(st.session_state.get("c3d_ql_fz", 0.0)), u_m_in, can["momento"]),
             ],
             "punto_aplicacion": pt_d,
         }
@@ -1480,9 +1685,9 @@ def _agregar_carga_guiada_3d(nodos_geo: list[list[float]]) -> None:
             "etiqueta": etq,
             "modo": "componentes",
             "componentes": [
-                float(st.session_state.get("c3d_ql_fx", 0.0)),
-                float(st.session_state.get("c3d_ql_fy", 0.0)),
-                float(st.session_state.get("c3d_ql_fz", 0.0)),
+                convertir_fuerza(float(st.session_state.get("c3d_ql_fx", 0.0)), u_f_in, can["fuerza"]),
+                convertir_fuerza(float(st.session_state.get("c3d_ql_fy", 0.0)), u_f_in, can["fuerza"]),
+                convertir_fuerza(float(st.session_state.get("c3d_ql_fz", 0.0)), u_f_in, can["fuerza"]),
             ],
             "punto_aplicacion": pt_d,
         }
@@ -1554,6 +1759,7 @@ def _aplicar_material_catalogo(prefijo: str = "") -> None:
     if nombre == "Personalizado":
         return
     unidades = st.session_state.get(f"{prefijo}unidades", "MPa")
+    st.session_state[f"{prefijo}u_mat"] = str(unidades)
     mat = obtener_material(nombre, unidades=unidades)
     tipo = mat["tipo_material"]
     st.session_state[f"{prefijo}tipo_material"] = tipo
@@ -1581,7 +1787,9 @@ def _aplicar_preset_kt(prefijo: str = "") -> None:
 
 
 def _al_cambiar_unidades_modulo(prefijo: str = "") -> None:
-    """Sincroniza geometría y propiedades de catálogo si cambian las unidades del módulo."""
+    """Sincroniza geometría, selectores de unidades y propiedades de catálogo al cambiar sistema."""
+    sistema_nuevo = str(st.session_state.get(f"{prefijo}unidades", "MPa"))
+    _sincronizar_unidades_modulo(prefijo, sistema_nuevo)
     if prefijo == "vig_":
         _asegurar_geometria_seccion_viga()
     elif prefijo == "c3d_":
@@ -1605,43 +1813,55 @@ def _renderizar_panel_diseno_estatico(prefijo: str, unidades: str) -> dict[str, 
     )
 
     usar_sy = st.checkbox("Activar criterios dúctiles (Sy)", key=f"{prefijo}usar_sy")
+    usar_fragiles = st.checkbox("Activar criterios frágiles (Sut, Suc)", key=f"{prefijo}usar_fragiles")
+    u_mat = str(st.session_state.get(f"{prefijo}u_mat", unidades))
+    if usar_sy or usar_fragiles:
+        u_mat = st.selectbox(
+            "Unidad de resistencia del material",
+            options=UNIDADES_ESFUERZO,
+            key=f"{prefijo}u_mat",
+        )
+
     sy_valor: float | None = None
     syc_valor: float | None = None
     if usar_sy:
-        sy_valor = st.number_input(
-            f"Fluencia tracción Syt / Sy ({unidades})",
-            min_value=1.0,
-            step=10.0 if unidades == "MPa" else 2.0,
+        sy_raw = st.number_input(
+            f"Fluencia tracción Syt / Sy ({u_mat})",
+            min_value=0.01,
+            step=10.0 if u_mat in ("MPa", "kPa") else 2.0,
             format="%.2f",
             key=f"{prefijo}sy",
         )
-        syc_valor = st.number_input(
-            f"Fluencia compresión Syc ({unidades})",
-            min_value=1.0,
-            step=10.0 if unidades == "MPa" else 2.0,
+        syc_raw = st.number_input(
+            f"Fluencia compresión Syc ({u_mat})",
+            min_value=0.01,
+            step=10.0 if u_mat in ("MPa", "kPa") else 2.0,
             format="%.2f",
             key=f"{prefijo}syc",
             help="Para aceros iguales Syc = Sy; puedes variarlo para Mohr-Coulomb Dúctil.",
         )
+        sy_valor = convertir_esfuerzo(float(sy_raw), u_mat, unidades)
+        syc_valor = convertir_esfuerzo(float(syc_raw), u_mat, unidades)
 
-    usar_fragiles = st.checkbox("Activar criterios frágiles (Sut, Suc)", key=f"{prefijo}usar_fragiles")
     sut_valor: float | None = None
     suc_valor: float | None = None
     if usar_fragiles:
-        sut_valor = st.number_input(
-            f"Resistencia última tracción Sut ({unidades})",
-            min_value=1.0,
-            step=10.0 if unidades == "MPa" else 2.0,
+        sut_raw = st.number_input(
+            f"Resistencia última tracción Sut ({u_mat})",
+            min_value=0.01,
+            step=10.0 if u_mat in ("MPa", "kPa") else 2.0,
             format="%.2f",
             key=f"{prefijo}sut",
         )
-        suc_valor = st.number_input(
-            f"Resistencia última compresión Suc ({unidades})",
-            min_value=1.0,
-            step=10.0 if unidades == "MPa" else 2.0,
+        suc_raw = st.number_input(
+            f"Resistencia última compresión Suc ({u_mat})",
+            min_value=0.01,
+            step=10.0 if u_mat in ("MPa", "kPa") else 2.0,
             format="%.2f",
             key=f"{prefijo}suc",
         )
+        sut_valor = convertir_esfuerzo(float(sut_raw), u_mat, unidades)
+        suc_valor = convertir_esfuerzo(float(suc_raw), u_mat, unidades)
 
     st.divider()
     st.subheader("⚡ Concentradores de esfuerzo")
@@ -2001,10 +2221,18 @@ def _aplicar_modelo_json_en_estado(modelo: dict[str, Any], tutor_prefijo: str) -
     """Aplica los parámetros de un modelo .json cargado directamente en st.session_state."""
     params = modelo["parametros"]
     modulo = modelo["modulo"]
+    prefijo_map = {"mohr_2d": "", "recipiente_presion": "cil_", "viga_eje": "vig_", "combinado_3d": "c3d_"}
+    if modulo in prefijo_map:
+        p = prefijo_map[modulo]
+        sist_json = str(params.get(f"{p}unidades", st.session_state.get(f"{p}unidades", "MPa")))
+        _sincronizar_unidades_modulo(p, sist_json)
+
     for clave, valor in params.items():
         st.session_state[clave] = copy.deepcopy(valor) if isinstance(valor, list) else valor
 
     if modulo == "viga_eje":
+        if "vig_poleas" not in params:
+            st.session_state["vig_poleas"] = []
         _asegurar_geometria_seccion_viga()
         st.session_state.pop("vig_cargas_borrador", None)
         st.session_state["vig_editor_version"] = int(st.session_state.get("vig_editor_version", 0)) + 1
@@ -2666,16 +2894,28 @@ def _renderizar_modulo_mohr() -> None:
         st.divider()
         st.subheader("🎛️ Parámetros del estado de esfuerzos")
         unidades = st.radio(
-            "Unidades",
+            "Unidades de resultado",
             options=["MPa", "ksi"],
             horizontal=True,
             key="unidades",
             on_change=_al_cambiar_unidades_modulo,
             args=("",),
         )
-        sigma_x = st.number_input(f"Esfuerzo normal σx ({unidades})", step=5.0, format="%.2f", key="sigma_x")
-        sigma_y = st.number_input(f"Esfuerzo normal σy ({unidades})", step=5.0, format="%.2f", key="sigma_y")
-        tau_xy = st.number_input(f"Esfuerzo cortante τxy ({unidades})", step=5.0, format="%.2f", key="tau_xy")
+        u_esf_mohr = st.selectbox(
+            "Unidad de entrada (σx, σy, τxy)",
+            options=UNIDADES_ESFUERZO,
+            key="mohr_u_esf",
+        )
+        sigma_x_in = st.number_input(f"Esfuerzo normal σx ({u_esf_mohr})", step=5.0, format="%.2f", key="sigma_x")
+        sigma_y_in = st.number_input(f"Esfuerzo normal σy ({u_esf_mohr})", step=5.0, format="%.2f", key="sigma_y")
+        tau_xy_in = st.number_input(f"Esfuerzo cortante τxy ({u_esf_mohr})", step=5.0, format="%.2f", key="tau_xy")
+        sigma_x = convertir_esfuerzo(float(sigma_x_in), u_esf_mohr, unidades)
+        sigma_y = convertir_esfuerzo(float(sigma_y_in), u_esf_mohr, unidades)
+        tau_xy = convertir_esfuerzo(float(tau_xy_in), u_esf_mohr, unidades)
+        if u_esf_mohr != unidades:
+            st.caption(
+                f"Equivalente en {unidades}: σx={sigma_x:.3f}, σy={sigma_y:.3f}, τxy={tau_xy:.3f}"
+            )
         theta_deg = st.slider(
             "Ángulo de rotación θ (°)",
             min_value=-90.0,
@@ -2733,9 +2973,10 @@ def _renderizar_modulo_mohr() -> None:
 
     params_export_mohr = {
         "unidades": unidades,
-        "sigma_x": float(sigma_x),
-        "sigma_y": float(sigma_y),
-        "tau_xy": float(tau_xy),
+        "mohr_u_esf": u_esf_mohr,
+        "sigma_x": float(sigma_x_in),
+        "sigma_y": float(sigma_y_in),
+        "tau_xy": float(tau_xy_in),
         "theta_deg": float(theta_deg),
         "usar_sy": bool(diseno["usar_sy"]),
         "sy": float(st.session_state["sy"]),
@@ -3072,36 +3313,57 @@ def _renderizar_modulo_cilindros() -> None:
                 on_select_cb=_seleccionar_geometria_cilindro,
             )
 
-            col_inp, col_plano = st.columns([1.05, 1.35], gap="large")
+            col_inp, col_plano = st.columns([1.15, 1.25], gap="large")
             with col_inp:
-                c_g1, c_g2 = st.columns(2)
-                r_i = c_g1.number_input(
-                    f"Radio interno rᵢ ({u_len})",
-                    min_value=0.01,
-                    step=5.0 if unidades == "MPa" else 0.5,
-                    format="%.3f",
+                c_ri_v, c_ri_u = st.columns([1.6, 0.95])
+                u_ri_in = c_ri_u.selectbox("Unidad rᵢ", options=UNIDADES_LONGITUD, key="cil_u_ri")
+                r_i_in = c_ri_v.number_input(
+                    f"Radio interno rᵢ ({u_ri_in})",
+                    min_value=0.0001,
+                    step=5.0 if u_ri_in == "mm" else 0.25,
+                    format="%.4f" if u_ri_in in ("m", "ft") else "%.3f",
                     key="cil_ri",
                 )
-                espesor = c_g2.number_input(
-                    f"Espesor pared t ({u_len})",
-                    min_value=0.01,
-                    step=0.5 if unidades == "MPa" else 0.1,
-                    format="%.3f",
+                c_t_v, c_t_u = st.columns([1.6, 0.95])
+                u_t_in = c_t_u.selectbox("Unidad t", options=UNIDADES_LONGITUD, key="cil_u_t")
+                t_in = c_t_v.number_input(
+                    f"Espesor pared t ({u_t_in})",
+                    min_value=0.0001,
+                    step=0.5 if u_t_in == "mm" else 0.05,
+                    format="%.4f" if u_t_in in ("m", "ft") else "%.3f",
                     key="cil_espesor",
                 )
-                st.caption(f"Radio externo calculado: **rₒ = {r_i + espesor:.3f} {u_len}** · Relación `rᵢ/t = {r_i / espesor:.2f}`")
+                r_i = convertir_longitud(float(r_i_in), u_ri_in, u_len)
+                espesor = convertir_longitud(float(t_in), u_t_in, u_len)
+                st.caption(
+                    f"Equivalente canónico: **rᵢ = {r_i:.3f} {u_len}**, **t = {espesor:.3f} {u_len}**, "
+                    f"**rₒ = {r_i + espesor:.3f} {u_len}** · `rᵢ/t = {r_i / espesor:.2f}`"
+                )
 
-                c_p1, c_p2 = st.columns(2)
-                p_i = c_p1.number_input(f"Presión interna pᵢ ({unidades})", min_value=0.0, step=1.0, format="%.3f", key="cil_pi")
-                p_o = c_p2.number_input(f"Presión externa pₒ ({unidades})", min_value=0.0, step=1.0, format="%.3f", key="cil_po")
+                c_p1, c_p2, c_pu = st.columns([1.15, 1.15, 0.95])
+                u_p_in = c_pu.selectbox("Unidad p", options=UNIDADES_ESFUERZO, key="cil_u_p")
+                p_i_in = c_p1.number_input(f"Presión interna pᵢ ({u_p_in})", min_value=0.0, step=1.0, format="%.3f", key="cil_pi")
+                p_o_in = c_p2.number_input(f"Presión externa pₒ ({u_p_in})", min_value=0.0, step=1.0, format="%.3f", key="cil_po")
+                p_i = convertir_esfuerzo(float(p_i_in), u_p_in, unidades)
+                p_o = convertir_esfuerzo(float(p_o_in), u_p_in, unidades)
 
                 if geometria == "cilindro":
                     extremos_cerrados = st.checkbox("Extremos cerrados (incluye σz por presión)", key="cil_cerrados")
-                    c_c1, c_c2 = st.columns(2)
-                    carga_axial = c_c1.number_input(f"Carga axial F ({u_ax})", step=10.0, format="%.2f", key="cil_axial")
-                    torque = c_c2.number_input(f"Torque T ({u_tq})", step=100.0, format="%.2f", key="cil_torque")
+                    c_f_v, c_f_u = st.columns([1.6, 0.95])
+                    u_f_in = c_f_u.selectbox("Unidad F", options=UNIDADES_FUERZA, key="cil_u_f")
+                    carga_axial_in = c_f_v.number_input(f"Carga axial F ({u_f_in})", step=10.0, format="%.2f", key="cil_axial")
+                    carga_axial = convertir_fuerza(float(carga_axial_in), u_f_in, u_ax)
+
+                    c_tq_v, c_tq_u = st.columns([1.6, 0.95])
+                    u_tq_in = c_tq_u.selectbox("Unidad T", options=UNIDADES_MOMENTO, key="cil_u_tq")
+                    torque_in = c_tq_v.number_input(f"Torque T ({u_tq_in})", step=100.0, format="%.2f", key="cil_torque")
+                    torque = convertir_momento(float(torque_in), u_tq_in, u_tq)
                 else:
                     extremos_cerrados = True
+                    u_f_in = str(st.session_state.get("cil_u_f", u_ax))
+                    u_tq_in = str(st.session_state.get("cil_u_tq", u_tq))
+                    carga_axial_in = 0.0
+                    torque_in = 0.0
                     carga_axial = 0.0
                     torque = 0.0
                     st.caption("En esfera aplican únicamente presiones internas/externas (σ_θ = σ_φ).")
@@ -3183,14 +3445,19 @@ def _renderizar_modulo_cilindros() -> None:
         params_export_cil = {
             "cil_geometria": geometria,
             "cil_unidades": unidades,
+            "cil_u_ri": u_ri_in,
+            "cil_u_t": u_t_in,
+            "cil_u_p": u_p_in,
+            "cil_u_f": u_f_in,
+            "cil_u_tq": u_tq_in,
             "cil_modo_teoria": modo_teoria,
-            "cil_ri": float(r_i),
-            "cil_espesor": float(espesor),
-            "cil_pi": float(p_i),
-            "cil_po": float(p_o),
+            "cil_ri": float(r_i_in),
+            "cil_espesor": float(t_in),
+            "cil_pi": float(p_i_in),
+            "cil_po": float(p_o_in),
             "cil_cerrados": bool(extremos_cerrados),
-            "cil_axial": float(carga_axial),
-            "cil_torque": float(torque),
+            "cil_axial": float(carga_axial_in),
+            "cil_torque": float(torque_in),
             "cil_usar_sy": bool(diseno["usar_sy"]),
             "cil_sy": float(st.session_state["cil_sy"]),
             "cil_material_sel": str(st.session_state["cil_material_sel"]),
@@ -3605,9 +3872,9 @@ def _renderizar_modulo_vigas() -> None:
             )
 
         st.divider()
-        st.subheader("🎛️ Geometría y apoyos")
+        st.subheader("🎛️ Unidades de resultado")
         unidades = st.radio(
-            "Unidades de esfuerzo",
+            "Sistema de esfuerzo",
             options=["MPa", "ksi"],
             horizontal=True,
             key="vig_unidades",
@@ -3619,26 +3886,10 @@ def _renderizar_modulo_vigas() -> None:
         u_f = "kN" if unidades == "MPa" else "kip"
         u_dist = "kN/m" if unidades == "MPa" else "kip/ft"
         u_m = "kN·m" if unidades == "MPa" else "kip·ft"
-
-        longitud = st.number_input(f"Longitud L ({u_len_v})", min_value=0.1, step=0.5, format="%.2f", key="vig_longitud")
-        apoyo_modo = st.selectbox(
-            "Esquema de apoyos",
-            options=["simplemente_apoyada", "empotrada_izq", "empotrada_der"],
-            format_func=lambda m: {
-                "simplemente_apoyada": "2 apoyos (pasador + rodillo)",
-                "empotrada_izq": "Voladizo empotrado en x = 0",
-                "empotrada_der": "Voladizo empotrado en x = L",
-            }[m],
-            key="vig_apoyo_modo",
+        st.caption(
+            f"Salida canónica: **{unidades}** (L en `{u_len_v}`, sección en `{u_len_s}`, F en `{u_f}`, M/T en `{u_m}`). "
+            "Configura longitud, apoyos, sección, cargas y poleas en el modelador central."
         )
-        if apoyo_modo == "simplemente_apoyada":
-            xa = st.number_input(f"Posición pasador x_A ({u_len_v})", min_value=0.0, max_value=float(longitud), step=0.25, format="%.2f", key="vig_xa")
-            xb = st.number_input(f"Posición rodillo x_B ({u_len_v})", min_value=0.0, max_value=float(longitud), step=0.25, format="%.2f", key="vig_xb")
-            apoyos = [{"tipo": "pasador", "x": float(xa)}, {"tipo": "rodillo", "x": float(xb)}]
-        elif apoyo_modo == "empotrada_izq":
-            apoyos = [{"tipo": "empotrado", "x": 0.0}]
-        else:
-            apoyos = [{"tipo": "empotrado", "x": float(longitud)}]
 
         diseno = _renderizar_panel_diseno_estatico("vig_", unidades)
 
@@ -3661,93 +3912,77 @@ def _renderizar_modulo_vigas() -> None:
                 args=("vig_analisis_activo",),
             )
 
-    def _renderizar_constructor_cargas_viga(usar_checkbox_tabla: bool = False) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        st.markdown("#### 🧩 Cargas sobre la viga / eje")
-        st.caption(
-            f"Signos: puntual/distribuida negativa ↓ ({u_f}, {u_dist}), momento positivo antihorario ({u_m}), "
-            f"axial positiva +x ({u_f}), torque ({u_m})."
-        )
-        q1, q2, q3, q4 = st.columns([1.2, 1.0, 1.0, 0.9])
-        q_tipo = q1.selectbox(
-            "Tipo",
-            options=["puntual", "distribuida", "momento", "axial", "torque"],
-            format_func=lambda t: {
-                "puntual": "Puntual ↓/↑",
-                "distribuida": "Distribuida w",
-                "momento": "Momento ↺",
-                "axial": "Axial →",
-                "torque": "Torque ⟳",
-            }[t],
-            key="vig_q_tipo",
-        )
-        etq_val_q = f"w₁ ({u_dist})" if q_tipo == "distribuida" else (f"Valor ({u_m})" if q_tipo in ("momento", "torque") else f"Valor ({u_f})")
-        q2.number_input(etq_val_q, step=1.0, format="%.2f", key="vig_q_valor")
-        q3.number_input(f"Posición x ({u_len_v})", min_value=0.0, max_value=float(longitud), step=0.25, format="%.2f", key="vig_q_x")
-        q4.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
-        q4.button(
-            "➕ Agregar",
-            width="stretch",
-            key="vig_btn_add_carga",
-            on_click=_agregar_carga_rapida_viga,
-            args=(float(longitud),),
-        )
-        if q_tipo == "distribuida":
-            qd1, qd2 = st.columns(2)
-            qd1.number_input(f"w₂ final ({u_dist})", step=1.0, format="%.2f", key="vig_q_valor_fin")
-            qd2.number_input(f"x_fin ({u_len_v})", min_value=0.0, max_value=float(longitud), step=0.25, format="%.2f", key="vig_q_x_fin")
-
-        lista_actual = st.session_state.get("vig_cargas_borrador") or st.session_state.get("vig_cargas_tabla") or []
-        for idx_c, cg in enumerate(lista_actual):
-            col_txt, col_del = st.columns([5, 0.7])
-            if cg.get("tipo") == "distribuida":
-                desc = (
-                    f"**#{idx_c + 1} Distribuida:** w₁={float(cg['valor']):+.2f} → w₂={float(cg.get('valor_fin') or cg['valor']):+.2f} {u_dist} "
-                    f"en `[{float(cg['x_inicio']):.2f}, {float(cg['x_fin']):.2f}] {u_len_v}`"
-                )
-            else:
-                u_c = u_m if cg.get("tipo") in ("momento", "torque") else u_f
-                pos_c = float(cg.get("x_inicio", cg.get("x", 0.0)))
-                desc = f"**#{idx_c + 1} {str(cg.get('tipo', '')).capitalize()}:** {float(cg['valor']):+.2f} {u_c} en `x = {pos_c:.2f} {u_len_v}`"
-            col_txt.markdown(desc)
-            col_del.button(
-                "🗑️",
-                key=f"vig_del_cg_{idx_c}",
-                on_click=_eliminar_carga_viga,
-                args=(idx_c,),
-                help="Eliminar esta carga",
+    def _renderizar_constructor_cargas_viga(longitud_canon: float) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        with st.container(border=True):
+            st.markdown("#### Paso 3 · Cargas estructurales, torques y poleas / engranes (0 tokens)")
+            st.markdown("**A) Cargas sobre la viga / eje**")
+            st.caption(
+                f"Signos: puntual/distribuida negativa ↓, momento positivo antihorario, axial positiva +x, torque en {u_m}."
             )
-
-        mostrar_tabla = (
-            st.checkbox("📋 Ver / editar tabla avanzada de cargas", key="vig_ver_tabla_av")
-            if usar_checkbox_tabla
-            else True
-        )
-
-        df_base = pd.DataFrame(
-            st.session_state["vig_cargas_tabla"],
-            columns=["tipo", "valor", "valor_fin", "x_inicio", "x_fin"],
-        )
-        if mostrar_tabla:
-            if not usar_checkbox_tabla:
-                with st.expander("📋 Tabla avanzada de cargas (edición masiva)", expanded=False):
-                    df_editado = st.data_editor(
-                        df_base,
-                        num_rows="dynamic",
-                        width="stretch",
-                        key=f"vig_cargas_editor_{st.session_state['vig_editor_version']}",
-                        column_config={
-                            "tipo": st.column_config.SelectboxColumn(
-                                "Tipo de carga",
-                                options=["puntual", "distribuida", "momento", "axial", "torque"],
-                                required=True,
-                            ),
-                            "valor": st.column_config.NumberColumn(f"Valor / w₁ ({u_f}, {u_dist}, {u_m})", format="%.2f"),
-                            "valor_fin": st.column_config.NumberColumn("w₂ fin (solo dist.)", format="%.2f"),
-                            "x_inicio": st.column_config.NumberColumn(f"x / x_inicio ({u_len_v})", min_value=0.0, format="%.3f"),
-                            "x_fin": st.column_config.NumberColumn(f"x_fin dist. ({u_len_v})", min_value=0.0, format="%.3f"),
-                        },
-                    )
+            q1, q2, q2u, q3, q3u, q4 = st.columns([1.15, 0.95, 0.8, 0.95, 0.75, 0.9])
+            q_tipo = q1.selectbox(
+                "Tipo",
+                options=["puntual", "distribuida", "momento", "axial", "torque"],
+                format_func=lambda t: {
+                    "puntual": "Puntual ↓/↑",
+                    "distribuida": "Distribuida w",
+                    "momento": "Momento ↺",
+                    "axial": "Axial →",
+                    "torque": "Torque ⟳",
+                }[t],
+                key="vig_q_tipo",
+            )
+            if q_tipo == "distribuida":
+                u_val_in = q2u.selectbox("Unidad w", options=UNIDADES_CARGA_DIST, key="vig_q_u_dist")
+                etq_val_q = f"w₁ ({u_val_in})"
+            elif q_tipo in ("momento", "torque"):
+                u_val_in = q2u.selectbox("Unidad M/T", options=UNIDADES_MOMENTO, key="vig_q_u_mom")
+                etq_val_q = f"Valor ({u_val_in})"
             else:
+                u_val_in = q2u.selectbox("Unidad F", options=UNIDADES_FUERZA, key="vig_q_u_val")
+                etq_val_q = f"Valor ({u_val_in})"
+            q2.number_input(etq_val_q, step=1.0, format="%.2f", key="vig_q_valor")
+            u_xq_in = q3u.selectbox("Unidad x", options=UNIDADES_LONGITUD, key="vig_q_u_x")
+            q3.number_input(f"Posición x ({u_xq_in})", min_value=0.0, step=0.25, format="%.3f", key="vig_q_x")
+            q4.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+            q4.button(
+                "➕ Agregar",
+                width="stretch",
+                key="vig_btn_add_carga",
+                on_click=_agregar_carga_rapida_viga,
+                args=(float(longitud_canon),),
+            )
+            if q_tipo == "distribuida":
+                qd1, qd2 = st.columns(2)
+                qd1.number_input(f"w₂ final ({u_val_in})", step=1.0, format="%.2f", key="vig_q_valor_fin")
+                qd2.number_input(f"x_fin ({u_xq_in})", min_value=0.0, step=0.25, format="%.3f", key="vig_q_x_fin")
+
+            lista_actual = st.session_state.get("vig_cargas_borrador") or st.session_state.get("vig_cargas_tabla") or []
+            for idx_c, cg in enumerate(lista_actual):
+                col_txt, col_del = st.columns([5, 0.7])
+                if cg.get("tipo") == "distribuida":
+                    desc = (
+                        f"**#{idx_c + 1} Distribuida:** w₁={float(cg['valor']):+.2f} → w₂={float(cg.get('valor_fin') or cg['valor']):+.2f} {u_dist} "
+                        f"en `[{float(cg['x_inicio']):.2f}, {float(cg['x_fin']):.2f}] {u_len_v}`"
+                    )
+                else:
+                    u_c = u_m if cg.get("tipo") in ("momento", "torque") else u_f
+                    pos_c = float(cg.get("x_inicio", cg.get("x", 0.0)))
+                    desc = f"**#{idx_c + 1} {str(cg.get('tipo', '')).capitalize()}:** {float(cg['valor']):+.2f} {u_c} en `x = {pos_c:.2f} {u_len_v}`"
+                col_txt.markdown(desc)
+                col_del.button(
+                    "🗑️",
+                    key=f"vig_del_cg_{idx_c}",
+                    on_click=_eliminar_carga_viga,
+                    args=(idx_c,),
+                    help="Eliminar esta carga",
+                )
+
+            df_base = pd.DataFrame(
+                st.session_state["vig_cargas_tabla"],
+                columns=["tipo", "valor", "valor_fin", "x_inicio", "x_fin"],
+            )
+            with st.expander("📋 Tabla avanzada de cargas (edición masiva en unidades canónicas)", expanded=False):
                 df_editado = st.data_editor(
                     df_base,
                     num_rows="dynamic",
@@ -3765,32 +4000,187 @@ def _renderizar_modulo_vigas() -> None:
                         "x_fin": st.column_config.NumberColumn(f"x_fin dist. ({u_len_v})", min_value=0.0, format="%.3f"),
                     },
                 )
-            cargas_limpias_loc, avisos_tabla = _construir_cargas_desde_df(df_editado, float(longitud))
-        else:
-            cargas_limpias_loc, avisos_tabla = _construir_cargas_desde_df(df_base, float(longitud))
+            cargas_limpias_loc, avisos_tabla = _construir_cargas_desde_df(df_editado, float(longitud_canon))
+            for av_t in avisos_tabla:
+                st.warning(f"⚠️ {av_t}")
+            cargas_export_loc = [
+                {
+                    "tipo": str(cg.get("tipo", "puntual")),
+                    "valor": float(cg.get("valor", 0.0)),
+                    "valor_fin": cg.get("valor_fin"),
+                    "x_inicio": float(cg.get("x_inicio", cg.get("x", 0.0))),
+                    "x_fin": float(cg.get("x_fin", cg.get("x", 0.0))),
+                }
+                for cg in cargas_limpias_loc
+            ]
+            st.session_state["vig_cargas_borrador"] = cargas_export_loc
 
-        for av_t in avisos_tabla:
-            st.warning(f"⚠️ {av_t}")
-        cargas_export_loc = [
-            {
-                "tipo": str(cg.get("tipo", "puntual")),
-                "valor": float(cg.get("valor", 0.0)),
-                "valor_fin": cg.get("valor_fin"),
-                "x_inicio": float(cg.get("x_inicio", cg.get("x", 0.0))),
-                "x_fin": float(cg.get("x_fin", cg.get("x", 0.0))),
-            }
-            for cg in cargas_limpias_loc
-        ]
-        st.session_state["vig_cargas_borrador"] = cargas_export_loc
-        return cargas_limpias_loc, cargas_export_loc
+            st.divider()
+            st.markdown("**B) Poleas y engranes montados sobre el eje (opcional)**")
+            st.caption(
+                "Convierte automáticamente tensiones de correa ($T_1, T_2$) o fuerza de engrane ($F_t, \\phi$) "
+                "en carga transversal de flexión y par torsor aplicados en $x$."
+            )
+            p1, p2, p3, p3u, p4, p4u = st.columns([1.0, 1.1, 0.85, 0.72, 0.85, 0.72])
+            p1.text_input("Etiqueta", key="vig_pol_etq")
+            pol_modo = p2.selectbox(
+                "Elemento",
+                options=["correa", "engrane"],
+                format_func=lambda m: "Polea (correa T₁,T₂)" if m == "correa" else "Engrane (Fₜ, φ)",
+                key="vig_pol_modo",
+            )
+            u_xp_in = p3u.selectbox("Unidad x", options=UNIDADES_LONGITUD, key="vig_pol_u_x")
+            p3.number_input(f"Posición x ({u_xp_in})", min_value=0.0, step=0.1, format="%.3f", key="vig_pol_x")
+            u_dp_in = p4u.selectbox("Unidad Ø", options=UNIDADES_LONGITUD, key="vig_pol_u_d")
+            p4.number_input(f"Diámetro Ø ({u_dp_in})", min_value=0.001, step=10.0 if u_dp_in == "mm" else 0.5, format="%.2f", key="vig_pol_diam")
+
+            pf1, pf2, pfu, pd_c, ps_c, pbtn = st.columns([0.9, 0.9, 0.78, 0.85, 0.95, 0.92])
+            u_fp_in = pfu.selectbox("Unidad F", options=UNIDADES_FUERZA, key="vig_pol_u_f")
+            if pol_modo == "correa":
+                pf1.number_input(f"T₁ ({u_fp_in})", min_value=0.0, step=0.5, format="%.2f", key="vig_pol_t1")
+                pf2.number_input(f"T₂ ({u_fp_in})", min_value=0.0, step=0.5, format="%.2f", key="vig_pol_t2")
+            else:
+                pf1.number_input(f"Fₜ ({u_fp_in})", min_value=0.0, step=0.5, format="%.2f", key="vig_pol_ft")
+                pf2.number_input("Ángulo φ (°)", min_value=0.0, max_value=45.0, step=1.0, format="%.1f", key="vig_pol_phi")
+            pd_c.selectbox("Empuje", options=["-y", "+y"], format_func=lambda d: "↓ (-y)" if d == "-y" else "↑ (+y)", key="vig_pol_dir")
+            ps_c.selectbox("Torque", options=[1, -1], format_func=lambda s: "+ Motriz" if s > 0 else "- Conducida", key="vig_pol_sent")
+            pbtn.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
+            pbtn.button(
+                "➕ Polea",
+                width="stretch",
+                key="vig_btn_add_polea",
+                on_click=_agregar_polea_viga,
+                args=(float(longitud_canon),),
+            )
+
+            poleas_lista = list(st.session_state.get("vig_poleas") or [])
+            if poleas_lista:
+                try:
+                    _, poleas_prev_info = convertir_poleas_a_cargas(poleas_lista, float(longitud_canon), unidades=unidades)
+                except ValueError:
+                    poleas_prev_info = []
+                for idx_p, pol_raw in enumerate(poleas_lista):
+                    c_ptxt, c_pdel = st.columns([5, 0.7])
+                    info_p = poleas_prev_info[idx_p] if idx_p < len(poleas_prev_info) else None
+                    eq_txt = (
+                        f" → `Fy={info_p['f_y']:+.2f} {u_f}`, `T={info_p['torque']:+.3f} {u_m}`"
+                        if info_p is not None
+                        else ""
+                    )
+                    c_ptxt.markdown(
+                        f"**#{idx_p + 1} {pol_raw.get('etiqueta', 'Polea')}** (`{pol_raw.get('modo', 'correa')}`): "
+                        f"`x = {float(pol_raw.get('x', 0.0)):.2f} {u_len_v}`, `Ø = {float(pol_raw.get('diametro', 0.0)):.1f} {u_len_s}`{eq_txt}"
+                    )
+                    c_pdel.button(
+                        "🗑️",
+                        key=f"vig_del_pol_{idx_p}",
+                        on_click=_eliminar_polea_viga,
+                        args=(idx_p,),
+                    )
+
+        return cargas_limpias_loc, cargas_export_loc, poleas_lista
 
     tab_mod, tab_foto, tab_tutor = st.tabs(_PESTANAS_MODULO)
     res: dict[str, Any] | None = None
 
     with tab_mod:
+        # Paso 1: Longitud del eje/viga, apoyos configurables y DCL en vivo
+        with st.container(border=True):
+            st.markdown("#### Paso 1 · Longitud del eje/viga, apoyos y vista previa DCL (0 tokens)")
+            col_geo_v, col_dcl_prev = st.columns([1.05, 1.2], gap="large")
+            with col_geo_v:
+                cl1, cl2 = st.columns([1.65, 0.9])
+                u_len_vig_in = cl2.selectbox("Unidad L", options=UNIDADES_LONGITUD, key="vig_u_len")
+                longitud_in = cl1.number_input(
+                    f"Longitud L ({u_len_vig_in})",
+                    min_value=0.01,
+                    step=0.5 if u_len_vig_in in ("m", "ft") else 10.0,
+                    format="%.3f" if u_len_vig_in in ("m", "ft") else "%.2f",
+                    key="vig_longitud",
+                )
+                longitud = max(0.05, convertir_longitud(float(longitud_in), u_len_vig_in, u_len_v))
+
+                apoyo_modo = st.selectbox(
+                    "Esquema de apoyos",
+                    options=["simplemente_apoyada", "empotrada_izq", "empotrada_der"],
+                    format_func=lambda m: {
+                        "simplemente_apoyada": "2 apoyos (cojinetes / pasador + rodillo)",
+                        "empotrada_izq": "Voladizo empotrado en x = 0",
+                        "empotrada_der": "Voladizo empotrado en x = L",
+                    }[m],
+                    key="vig_apoyo_modo",
+                )
+                if apoyo_modo == "simplemente_apoyada":
+                    ca1, ca2, ca3 = st.columns([1.1, 1.15, 0.85])
+                    tipo_a = ca1.selectbox(
+                        "Apoyo A",
+                        options=["pasador", "rodillo"],
+                        format_func=lambda t: "Pasador" if t == "pasador" else "Rodillo",
+                        key="vig_apoyo_a_tipo",
+                    )
+                    u_xa_in = ca3.selectbox("Unidad x_A", options=UNIDADES_LONGITUD, key="vig_u_xa")
+                    xa_in = ca2.number_input(f"Posición x_A ({u_xa_in})", min_value=0.0, step=0.25, format="%.3f", key="vig_xa")
+
+                    cb1, cb2, cb3 = st.columns([1.1, 1.15, 0.85])
+                    tipo_b = cb1.selectbox(
+                        "Apoyo B",
+                        options=["rodillo", "pasador"],
+                        format_func=lambda t: "Rodillo" if t == "rodillo" else "Pasador",
+                        key="vig_apoyo_b_tipo",
+                    )
+                    u_xb_in = cb3.selectbox("Unidad x_B", options=UNIDADES_LONGITUD, key="vig_u_xb")
+                    xb_in = cb2.number_input(f"Posición x_B ({u_xb_in})", min_value=0.0, step=0.25, format="%.3f", key="vig_xb")
+
+                    xa = convertir_longitud(float(xa_in), u_xa_in, u_len_v)
+                    xb = convertir_longitud(float(xb_in), u_xb_in, u_len_v)
+                    apoyos = [{"tipo": tipo_a, "x": float(xa)}, {"tipo": tipo_b, "x": float(xb)}]
+                    st.caption(
+                        f"Equivalente canónico: **L = {longitud:.3f} {u_len_v}** · "
+                        f"x_A = {xa:.3f} {u_len_v}, x_B = {xb:.3f} {u_len_v}"
+                    )
+                elif apoyo_modo == "empotrada_izq":
+                    u_xa_in = str(st.session_state.get("vig_u_xa", u_len_v))
+                    u_xb_in = str(st.session_state.get("vig_u_xb", u_len_v))
+                    apoyos = [{"tipo": "empotrado", "x": 0.0}]
+                    st.caption(f"Empotramiento fijo en x = 0 · L = {longitud:.3f} {u_len_v}")
+                else:
+                    u_xa_in = str(st.session_state.get("vig_u_xa", u_len_v))
+                    u_xb_in = str(st.session_state.get("vig_u_xb", u_len_v))
+                    apoyos = [{"tipo": "empotrado", "x": float(longitud)}]
+                    st.caption(f"Empotramiento fijo en x = {longitud:.3f} {u_len_v}")
+
+            with col_dcl_prev:
+                cargas_prev_raw = list(st.session_state.get("vig_cargas_borrador") or st.session_state.get("vig_cargas_tabla") or [])
+                poleas_prev_raw = list(st.session_state.get("vig_poleas") or [])
+                cargas_dcl_prev = []
+                for cg_p in cargas_prev_raw:
+                    if cg_p.get("tipo") == "distribuida":
+                        cargas_dcl_prev.append(dict(cg_p))
+                    else:
+                        cargas_dcl_prev.append({"tipo": cg_p.get("tipo"), "x": float(cg_p.get("x_inicio", cg_p.get("x", 0.0))), "valor": float(cg_p.get("valor", 0.0))})
+                try:
+                    cargas_pol_prev, poleas_res_prev = (
+                        convertir_poleas_a_cargas(poleas_prev_raw, float(longitud), unidades=unidades)
+                        if poleas_prev_raw
+                        else ([], [])
+                    )
+                except ValueError:
+                    cargas_pol_prev, poleas_res_prev = ([], [])
+                fig_dcl_prev = crear_grafico_dcl_viga(
+                    float(longitud),
+                    apoyos,
+                    cargas_dcl_prev + cargas_pol_prev,
+                    unidades=unidades,
+                    poleas=poleas_res_prev,
+                )
+                st.plotly_chart(fig_dcl_prev, width="stretch", theme=None, key="vig_dcl_preview_live")
+
+        # Paso 2: Sección transversal y sus unidades
         sec_tipo = st.session_state.get("vig_sec_tipo", "rectangular")
         with st.container(border=True):
-            st.markdown("#### 🧱 Selector visual de sección transversal (0 tokens)")
+            cs_t1, cs_t2 = st.columns([2.2, 0.9])
+            cs_t1.markdown("#### Paso 2 · Selector visual de sección transversal (0 tokens)")
+            u_sec_vig_in = cs_t2.selectbox("Unidad sección", options=UNIDADES_LONGITUD, key="vig_u_sec")
             renderizar_selector_tarjetas_svg(
                 TARJETAS_SECCIONES,
                 valor_actual=sec_tipo,
@@ -3798,30 +4188,47 @@ def _renderizar_modulo_vigas() -> None:
                 on_select_cb=_seleccionar_seccion_viga,
             )
             _asegurar_geometria_seccion_viga()
+            fmt_sec = "%.4f" if u_sec_vig_in in ("m", "ft") else "%.2f"
+            step_sec = 0.01 if u_sec_vig_in in ("m", "ft") else (0.5 if u_sec_vig_in == "in" else 5.0)
             if sec_tipo == "rectangular":
                 sc1, sc2 = st.columns(2)
-                b_val = sc1.number_input(f"Base b ({u_len_s})", min_value=0.1, step=5.0, format="%.2f", key="vig_b")
-                h_val = sc2.number_input(f"Altura h ({u_len_s})", min_value=0.1, step=5.0, format="%.2f", key="vig_h")
-                seccion: dict[str, Any] = {"tipo": "rectangular", "b": float(b_val), "h": float(h_val)}
+                b_val = sc1.number_input(f"Base b ({u_sec_vig_in})", min_value=0.001, step=step_sec, format=fmt_sec, key="vig_b")
+                h_val = sc2.number_input(f"Altura h ({u_sec_vig_in})", min_value=0.001, step=step_sec, format=fmt_sec, key="vig_h")
+                seccion: dict[str, Any] = {
+                    "tipo": "rectangular",
+                    "b": convertir_longitud(float(b_val), u_sec_vig_in, u_len_s),
+                    "h": convertir_longitud(float(h_val), u_sec_vig_in, u_len_s),
+                }
             elif sec_tipo == "circular_maciza":
-                d_val = st.number_input(f"Diámetro d ({u_len_s})", min_value=0.1, step=5.0, format="%.2f", key="vig_d")
-                seccion = {"tipo": "circular_maciza", "d": float(d_val)}
+                d_val = st.number_input(f"Diámetro d ({u_sec_vig_in})", min_value=0.001, step=step_sec, format=fmt_sec, key="vig_d")
+                seccion = {"tipo": "circular_maciza", "d": convertir_longitud(float(d_val), u_sec_vig_in, u_len_s)}
             elif sec_tipo == "circular_hueca":
                 sc1, sc2 = st.columns(2)
-                do_val = sc1.number_input(f"Diámetro exterior dₒ ({u_len_s})", min_value=0.2, step=5.0, format="%.2f", key="vig_do")
-                di_val = sc2.number_input(f"Diámetro interior dᵢ ({u_len_s})", min_value=0.05, step=5.0, format="%.2f", key="vig_di")
-                seccion = {"tipo": "circular_hueca", "d_o": float(do_val), "d_i": float(di_val)}
+                do_val = sc1.number_input(f"Diámetro exterior dₒ ({u_sec_vig_in})", min_value=0.002, step=step_sec, format=fmt_sec, key="vig_do")
+                di_val = sc2.number_input(f"Diámetro interior dᵢ ({u_sec_vig_in})", min_value=0.001, step=step_sec, format=fmt_sec, key="vig_di")
+                seccion = {
+                    "tipo": "circular_hueca",
+                    "d_o": convertir_longitud(float(do_val), u_sec_vig_in, u_len_s),
+                    "d_i": convertir_longitud(float(di_val), u_sec_vig_in, u_len_s),
+                }
             else:
                 sc1, sc2, sc3, sc4 = st.columns(4)
-                h_val = sc1.number_input(f"Altura total h ({u_len_s})", min_value=0.5, step=5.0, format="%.2f", key="vig_h")
-                bf_val = sc2.number_input(f"Ancho patín b_f ({u_len_s})", min_value=0.5, step=5.0, format="%.2f", key="vig_bf")
-                tf_val = sc3.number_input(f"Espesor patín t_f ({u_len_s})", min_value=0.05, step=1.0, format="%.2f", key="vig_tf")
-                tw_val = sc4.number_input(f"Espesor alma t_w ({u_len_s})", min_value=0.05, step=1.0, format="%.2f", key="vig_tw")
-                seccion = {"tipo": sec_tipo, "h": float(h_val), "b_f": float(bf_val), "t_f": float(tf_val), "t_w": float(tw_val)}
+                h_val = sc1.number_input(f"Altura total h ({u_sec_vig_in})", min_value=0.004, step=step_sec, format=fmt_sec, key="vig_h")
+                bf_val = sc2.number_input(f"Ancho patín b_f ({u_sec_vig_in})", min_value=0.004, step=step_sec, format=fmt_sec, key="vig_bf")
+                tf_val = sc3.number_input(f"Espesor patín t_f ({u_sec_vig_in})", min_value=0.001, step=step_sec * 0.25, format=fmt_sec, key="vig_tf")
+                tw_val = sc4.number_input(f"Espesor alma t_w ({u_sec_vig_in})", min_value=0.001, step=step_sec * 0.25, format=fmt_sec, key="vig_tw")
+                seccion = {
+                    "tipo": sec_tipo,
+                    "h": convertir_longitud(float(h_val), u_sec_vig_in, u_len_s),
+                    "b_f": convertir_longitud(float(bf_val), u_sec_vig_in, u_len_s),
+                    "t_f": convertir_longitud(float(tf_val), u_sec_vig_in, u_len_s),
+                    "t_w": convertir_longitud(float(tw_val), u_sec_vig_in, u_len_s),
+                }
+
+        # Paso 3: Siempre visible (cargas + poleas/engranes)
+        cargas_limpias, cargas_export, poleas_lista = _renderizar_constructor_cargas_viga(float(longitud))
 
         if not vig_activo:
-            with st.expander("🧩 Configurar cargas de la viga antes de calcular (opcional)", expanded=False):
-                cargas_limpias, cargas_export = _renderizar_constructor_cargas_viga(usar_checkbox_tabla=True)
             _renderizar_guia_introductoria("viga_eje", "vig_analisis_activo", "btn_calc_vig_main")
         else:
             st.button(
@@ -3830,8 +4237,6 @@ def _renderizar_modulo_vigas() -> None:
                 on_click=_desactivar_analisis,
                 args=("vig_analisis_activo",),
             )
-            with st.container(border=True):
-                cargas_limpias, cargas_export = _renderizar_constructor_cargas_viga(usar_checkbox_tabla=False)
 
             try:
                 res = calcular_viga_singularidad(
@@ -3841,6 +4246,7 @@ def _renderizar_modulo_vigas() -> None:
                     seccion=seccion,
                     sy=diseno["sy"],
                     unidades=unidades,
+                    poleas=poleas_lista,
                     syc=diseno["syc"],
                     sut=diseno["sut"],
                     suc=diseno["suc"],
@@ -3849,11 +4255,6 @@ def _renderizar_modulo_vigas() -> None:
                     kts=diseno["kts"],
                 )
             except ValueError as exc:
-                st.plotly_chart(
-                    crear_grafico_dcl_viga(float(longitud), apoyos, cargas_limpias, unidades=unidades),
-                    width="stretch",
-                    theme=None,
-                )
                 st.error(f"Configuración estructural inválida: {exc}")
             else:
                 reac = res["reacciones"]
@@ -3867,10 +4268,11 @@ def _renderizar_modulo_vigas() -> None:
                     crear_grafico_dcl_viga(
                         float(longitud),
                         apoyos,
-                        cargas_limpias,
+                        res["entradas"]["cargas"],
                         reacciones=reac,
                         unidades=unidades,
                         x_crit=float(crit["x"]),
+                        poleas=res["poleas"],
                     ),
                     width="stretch",
                     theme=None,
@@ -3944,8 +4346,14 @@ def _renderizar_modulo_vigas() -> None:
             modulo_id="viga_eje",
             parametros={
                 "vig_unidades": unidades,
-                "vig_longitud": float(longitud),
+                "vig_u_len": u_len_vig_in,
+                "vig_u_xa": u_xa_in,
+                "vig_u_xb": u_xb_in,
+                "vig_u_sec": u_sec_vig_in,
+                "vig_longitud": float(longitud_in),
                 "vig_apoyo_modo": apoyo_modo,
+                "vig_apoyo_a_tipo": str(st.session_state.get("vig_apoyo_a_tipo", "pasador")),
+                "vig_apoyo_b_tipo": str(st.session_state.get("vig_apoyo_b_tipo", "rodillo")),
                 "vig_xa": float(st.session_state["vig_xa"]),
                 "vig_xb": float(st.session_state["vig_xb"]),
                 "vig_sec_tipo": sec_tipo,
@@ -3970,6 +4378,7 @@ def _renderizar_modulo_vigas() -> None:
                 "vig_kt": float(diseno["kt"]),
                 "vig_kts": float(diseno["kts"]),
                 "vig_cargas_tabla": cargas_export or copy.deepcopy(st.session_state["vig_cargas_tabla"]),
+                "vig_poleas": copy.deepcopy(poleas_lista),
             },
             nombre_archivo=f"modelo_viga_{sec_tipo}.json",
             tutor_prefijo="vig_tutor",
@@ -4338,25 +4747,33 @@ def _renderizar_modulo_combinados_3d() -> None:
             col_geo, col_prev = st.columns([1.15, 1.05], gap="large")
             with col_geo:
                 ejes_opts = ["+y", "+x", "+z", "-y", "-x", "-z"]
+                u_tramo_3d = st.selectbox(
+                    "Unidad de longitud de tramos",
+                    options=UNIDADES_LONGITUD,
+                    key="c3d_u_tramo",
+                    on_change=_aplicar_plantilla_tramos_3d,
+                )
+                step_tr3d = 0.05 if u_tramo_3d in ("m", "ft") else 5.0
+                fmt_tr3d = "%.3f" if u_tramo_3d in ("m", "ft") else "%.2f"
                 if plantilla in ("barra_recta", "poste_l", "mensula_z"):
-                    st.caption(f"Longitud y orientación de cada tramo desde el empotramiento O=(0,0,0) en `{u_coord}`:")
+                    st.caption(f"Longitud y orientación desde O=(0,0,0) en `{u_tramo_3d}` (modelo en `{u_coord}`):")
                     r1_a, r1_b = st.columns(2)
-                    r1_a.number_input(f"Tramo 1 L₁ ({u_coord})", min_value=0.05, step=0.5, format="%.2f", key="c3d_tpl_l1", on_change=_aplicar_plantilla_tramos_3d)
+                    r1_a.number_input(f"Tramo 1 L₁ ({u_tramo_3d})", min_value=0.005, step=step_tr3d, format=fmt_tr3d, key="c3d_tpl_l1", on_change=_aplicar_plantilla_tramos_3d)
                     r1_b.selectbox("Dirección 1", options=ejes_opts, key="c3d_tpl_eje1", on_change=_aplicar_plantilla_tramos_3d)
                     if plantilla in ("poste_l", "mensula_z"):
                         r2_a, r2_b = st.columns(2)
-                        r2_a.number_input(f"Brazo 2 L₂ ({u_coord})", min_value=0.05, step=0.5, format="%.2f", key="c3d_tpl_l2", on_change=_aplicar_plantilla_tramos_3d)
+                        r2_a.number_input(f"Brazo 2 L₂ ({u_tramo_3d})", min_value=0.005, step=step_tr3d, format=fmt_tr3d, key="c3d_tpl_l2", on_change=_aplicar_plantilla_tramos_3d)
                         r2_b.selectbox("Dirección 2", options=ejes_opts, key="c3d_tpl_eje2", on_change=_aplicar_plantilla_tramos_3d)
                     if plantilla == "mensula_z":
                         r3_a, r3_b = st.columns(2)
-                        r3_a.number_input(f"Brazo 3 L₃ ({u_coord})", min_value=0.05, step=0.5, format="%.2f", key="c3d_tpl_l3", on_change=_aplicar_plantilla_tramos_3d)
+                        r3_a.number_input(f"Brazo 3 L₃ ({u_tramo_3d})", min_value=0.005, step=step_tr3d, format=fmt_tr3d, key="c3d_tpl_l3", on_change=_aplicar_plantilla_tramos_3d)
                         r3_b.selectbox("Dirección 3", options=ejes_opts, key="c3d_tpl_eje3", on_change=_aplicar_plantilla_tramos_3d)
                 else:
-                    st.caption(f"Agrega tramos conectados en cualquier eje ({u_coord}):")
+                    st.caption(f"Agrega tramos conectados en cualquier eje (entrada en `{u_tramo_3d}`, pieza en `{u_coord}`):")
                     tl1, tl2, tl3, tl4 = st.columns([1.1, 0.9, 1.0, 0.9])
                     tl1.text_input("Nombre", placeholder="Brazo", key="c3d_libre_etq")
                     tl2.selectbox("Eje", options=ejes_opts, key="c3d_libre_eje")
-                    tl3.number_input(f"Long. ({u_coord})", min_value=0.05, step=0.5, format="%.2f", key="c3d_libre_len")
+                    tl3.number_input(f"Long. ({u_tramo_3d})", min_value=0.005, step=step_tr3d, format=fmt_tr3d, key="c3d_libre_len")
                     tl4.markdown("<div style='height:1.72rem'></div>", unsafe_allow_html=True)
                     tl4.button("➕ Tramo", width="stretch", key="c3d_btn_add_tramo", on_click=_agregar_tramo_libre_3d)
 
@@ -4385,7 +4802,9 @@ def _renderizar_modulo_combinados_3d() -> None:
                 except ValueError as exc:
                     st.warning(f"⚠️ Vista previa pendiente: {exc}")
 
-            st.markdown(f"**Sección transversal ({u_sec})**")
+            cs3d_1, cs3d_2 = st.columns([2.2, 0.9])
+            cs3d_1.markdown(f"**Sección transversal (salida canónica en {u_sec})**")
+            u_sec_3d = cs3d_2.selectbox("Unidad sección", options=UNIDADES_LONGITUD, key="c3d_u_sec")
             renderizar_selector_tarjetas_svg(
                 TARJETAS_SECCIONES,
                 valor_actual=sec_tipo,
@@ -4393,31 +4812,41 @@ def _renderizar_modulo_combinados_3d() -> None:
                 on_select_cb=_seleccionar_seccion_3d,
             )
             _asegurar_geometria_seccion_3d()
+            fmt_sec3d = "%.4f" if u_sec_3d in ("m", "ft") else "%.3f"
+            step_sec3d = 0.01 if u_sec_3d in ("m", "ft") else 0.2
             if sec_tipo == "circular_maciza":
-                dim_d = st.number_input(f"Diámetro D ({u_sec})", min_value=0.05, step=0.2, format="%.3f", key="c3d_d")
-                sec_dict: dict[str, Any] = {"tipo": "circular_maciza", "d": float(dim_d)}
+                dim_d = st.number_input(f"Diámetro D ({u_sec_3d})", min_value=0.001, step=step_sec3d, format=fmt_sec3d, key="c3d_d")
+                sec_dict: dict[str, Any] = {"tipo": "circular_maciza", "d": convertir_longitud(float(dim_d), u_sec_3d, u_sec)}
             elif sec_tipo == "circular_hueca":
                 sc1, sc2 = st.columns(2)
-                dim_do = sc1.number_input(f"D_ext ({u_sec})", min_value=0.1, step=0.2, format="%.3f", key="c3d_do")
-                dim_di = sc2.number_input(f"D_int ({u_sec})", min_value=0.05, step=0.2, format="%.3f", key="c3d_di")
-                sec_dict = {"tipo": "circular_hueca", "d_o": float(dim_do), "d_i": float(dim_di)}
+                dim_do = sc1.number_input(f"D_ext ({u_sec_3d})", min_value=0.002, step=step_sec3d, format=fmt_sec3d, key="c3d_do")
+                dim_di = sc2.number_input(f"D_int ({u_sec_3d})", min_value=0.001, step=step_sec3d, format=fmt_sec3d, key="c3d_di")
+                sec_dict = {
+                    "tipo": "circular_hueca",
+                    "d_o": convertir_longitud(float(dim_do), u_sec_3d, u_sec),
+                    "d_i": convertir_longitud(float(dim_di), u_sec_3d, u_sec),
+                }
             elif sec_tipo == "rectangular":
                 sc1, sc2 = st.columns(2)
-                dim_b1 = sc1.number_input(f"Ancho b₁ ({u_sec})", min_value=0.05, step=1.0, format="%.2f", key="c3d_b1")
-                dim_b2 = sc2.number_input(f"Alto b₂ ({u_sec})", min_value=0.05, step=1.0, format="%.2f", key="c3d_b2")
-                sec_dict = {"tipo": "rectangular", "b1": float(dim_b1), "b2": float(dim_b2)}
+                dim_b1 = sc1.number_input(f"Ancho b₁ ({u_sec_3d})", min_value=0.001, step=step_sec3d, format=fmt_sec3d, key="c3d_b1")
+                dim_b2 = sc2.number_input(f"Alto b₂ ({u_sec_3d})", min_value=0.001, step=step_sec3d, format=fmt_sec3d, key="c3d_b2")
+                sec_dict = {
+                    "tipo": "rectangular",
+                    "b1": convertir_longitud(float(dim_b1), u_sec_3d, u_sec),
+                    "b2": convertir_longitud(float(dim_b2), u_sec_3d, u_sec),
+                }
             else:
                 sc1, sc2, sc3, sc4 = st.columns(4)
-                dim_h = sc1.number_input(f"h ({u_sec})", min_value=0.5, step=5.0, format="%.2f", key="c3d_h")
-                dim_bf = sc2.number_input(f"b_f ({u_sec})", min_value=0.5, step=5.0, format="%.2f", key="c3d_bf")
-                dim_tf = sc3.number_input(f"t_f ({u_sec})", min_value=0.05, step=1.0, format="%.2f", key="c3d_tf")
-                dim_tw = sc4.number_input(f"t_w ({u_sec})", min_value=0.05, step=1.0, format="%.2f", key="c3d_tw")
+                dim_h = sc1.number_input(f"h ({u_sec_3d})", min_value=0.004, step=step_sec3d, format=fmt_sec3d, key="c3d_h")
+                dim_bf = sc2.number_input(f"b_f ({u_sec_3d})", min_value=0.004, step=step_sec3d, format=fmt_sec3d, key="c3d_bf")
+                dim_tf = sc3.number_input(f"t_f ({u_sec_3d})", min_value=0.001, step=step_sec3d * 0.25, format=fmt_sec3d, key="c3d_tf")
+                dim_tw = sc4.number_input(f"t_w ({u_sec_3d})", min_value=0.001, step=step_sec3d * 0.25, format=fmt_sec3d, key="c3d_tw")
                 sec_dict = {
                     "tipo": sec_tipo,
-                    "h": float(dim_h),
-                    "b_f": float(dim_bf),
-                    "t_f": float(dim_tf),
-                    "t_w": float(dim_tw),
+                    "h": convertir_longitud(float(dim_h), u_sec_3d, u_sec),
+                    "b_f": convertir_longitud(float(dim_bf), u_sec_3d, u_sec),
+                    "t_f": convertir_longitud(float(dim_tf), u_sec_3d, u_sec),
+                    "t_w": convertir_longitud(float(dim_tw), u_sec_3d, u_sec),
                 }
 
         # Paso 2: Constructor guiado de cargas 3D
@@ -4461,14 +4890,20 @@ def _renderizar_modulo_combinados_3d() -> None:
                 args=(nodos_geo,),
             )
 
+            if sel_nodo == "custom" or modo_ql == "direccion":
+                cu_r1, _ = st.columns([1.1, 2.2])
+                u_ql_coord = cu_r1.selectbox("Unidad coordenadas D / E", options=UNIDADES_LONGITUD, key="c3d_ql_u_coord")
+            else:
+                u_ql_coord = str(st.session_state.get("c3d_ql_u_coord", u_coord))
+
             if sel_nodo == "custom":
                 cd1, cd2, cd3 = st.columns(3)
-                cd1.number_input(f"Dx ({u_coord})", step=0.5, format="%.3f", key="c3d_ql_dx")
-                cd2.number_input(f"Dy ({u_coord})", step=0.5, format="%.3f", key="c3d_ql_dy")
-                cd3.number_input(f"Dz ({u_coord})", step=0.5, format="%.3f", key="c3d_ql_dz")
+                cd1.number_input(f"Dx ({u_ql_coord})", step=0.5, format="%.3f", key="c3d_ql_dx")
+                cd2.number_input(f"Dy ({u_ql_coord})", step=0.5, format="%.3f", key="c3d_ql_dy")
+                cd3.number_input(f"Dz ({u_ql_coord})", step=0.5, format="%.3f", key="c3d_ql_dz")
 
             if modo_ql == "eje":
-                qe1, qe2 = st.columns(2)
+                qe1, qe2, qe3 = st.columns([1.3, 1.0, 0.8])
                 qe1.selectbox(
                     "Dirección de la fuerza",
                     options=["-y", "+y", "-x", "+x", "-z", "+z"],
@@ -4482,19 +4917,25 @@ def _renderizar_modulo_combinados_3d() -> None:
                     }[e],
                     key="c3d_ql_eje",
                 )
-                qe2.number_input(f"Magnitud ({u_f})", step=1.0, format="%.3f", key="c3d_ql_mag")
+                u_ql_f = qe3.selectbox("Unidad F", options=UNIDADES_FUERZA, key="c3d_ql_u_f")
+                qe2.number_input(f"Magnitud ({u_ql_f})", step=1.0, format="%.3f", key="c3d_ql_mag")
             elif modo_ql == "direccion":
-                qd0, qd1, qd2, qd3 = st.columns(4)
-                qd0.number_input(f"|F| ({u_f})", step=0.5, format="%.3f", key="c3d_ql_mag")
-                qd1.number_input(f"Destino Ex ({u_coord})", step=0.5, format="%.3f", key="c3d_ql_ex")
-                qd2.number_input(f"Destino Ey ({u_coord})", step=0.5, format="%.3f", key="c3d_ql_ey")
-                qd3.number_input(f"Destino Ez ({u_coord})", step=0.5, format="%.3f", key="c3d_ql_ez")
+                qd0, qd0u, qd1, qd2, qd3 = st.columns([1.0, 0.78, 0.9, 0.9, 0.9])
+                u_ql_f = qd0u.selectbox("Unidad F", options=UNIDADES_FUERZA, key="c3d_ql_u_f")
+                qd0.number_input(f"|F| ({u_ql_f})", step=0.5, format="%.3f", key="c3d_ql_mag")
+                qd1.number_input(f"Destino Ex ({u_ql_coord})", step=0.5, format="%.3f", key="c3d_ql_ex")
+                qd2.number_input(f"Destino Ey ({u_ql_coord})", step=0.5, format="%.3f", key="c3d_ql_ey")
+                qd3.number_input(f"Destino Ez ({u_ql_coord})", step=0.5, format="%.3f", key="c3d_ql_ez")
             else:
                 etiq_c = "M" if modo_ql == "momento" else "F"
-                qf1, qf2, qf3 = st.columns(3)
-                qf1.number_input(f"{etiq_c}x", step=1.0, format="%.3f", key="c3d_ql_fx")
-                qf2.number_input(f"{etiq_c}y", step=1.0, format="%.3f", key="c3d_ql_fy")
-                qf3.number_input(f"{etiq_c}z", step=1.0, format="%.3f", key="c3d_ql_fz")
+                qf1, qf2, qf3, qfu = st.columns([1.0, 1.0, 1.0, 0.85])
+                if modo_ql == "momento":
+                    u_ql_cm = qfu.selectbox("Unidad M", options=UNIDADES_MOMENTO, key="c3d_ql_u_m")
+                else:
+                    u_ql_cm = qfu.selectbox("Unidad F", options=UNIDADES_FUERZA, key="c3d_ql_u_f")
+                qf1.number_input(f"{etiq_c}x ({u_ql_cm})", step=1.0, format="%.3f", key="c3d_ql_fx")
+                qf2.number_input(f"{etiq_c}y ({u_ql_cm})", step=1.0, format="%.3f", key="c3d_ql_fy")
+                qf3.number_input(f"{etiq_c}z ({u_ql_cm})", step=1.0, format="%.3f", key="c3d_ql_fz")
 
             st.markdown("**Cargas activas en la pieza:**")
             for idx_cg, cg in enumerate(cargas_act):
@@ -4867,6 +5308,8 @@ def _renderizar_modulo_combinados_3d() -> None:
             modulo_id="combinado_3d",
             parametros={
                 "c3d_unidades": unidades,
+                "c3d_u_tramo": u_tramo_3d,
+                "c3d_u_sec": u_sec_3d,
                 "c3d_eje_corte": res["entradas"]["eje_corte"] if res else st.session_state.get("c3d_eje_corte", "+y"),
                 "c3d_ox": float(res["entradas"]["origen_corte"][0]) if res else float(st.session_state.get("c3d_ox", 0.0)),
                 "c3d_oy": float(res["entradas"]["origen_corte"][1]) if res else float(st.session_state.get("c3d_oy", 0.0)),

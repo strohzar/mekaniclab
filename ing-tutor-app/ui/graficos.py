@@ -898,9 +898,11 @@ def crear_grafico_dcl_viga(
     reacciones: dict[str, Any] | None = None,
     unidades: str = "MPa",
     x_crit: float | None = None,
+    poleas: list[dict[str, Any]] | None = None,
 ) -> go.Figure:
     """Dibuja el Diagrama de Cuerpo Libre (DCL) interactivo de la viga o eje."""
     u_len = "m" if unidades == "MPa" else "ft"
+    u_sec = "mm" if unidades == "MPa" else "in"
     u_f = "kN" if unidades == "MPa" else "kip"
     u_dist = "kN/m" if unidades == "MPa" else "kip/ft"
     u_m = "kN·m" if unidades == "MPa" else "kip·ft"
@@ -919,6 +921,42 @@ def crear_grafico_dcl_viga(
             hoverinfo="skip",
         )
     )
+
+    # Poleas y engranes montados sobre el eje
+    if poleas:
+        max_d = max((float(p.get("diametro", 1.0)) for p in poleas), default=1.0)
+        for idx_p, pol in enumerate(poleas):
+            xp = float(pol.get("x", 0.0))
+            diam = float(pol.get("diametro", 1.0))
+            etq_p = str(pol.get("etiqueta") or f"Polea {idx_p + 1}")
+            modo_p = str(pol.get("modo", "correa"))
+            alto_rel = 0.24 + 0.22 * (diam / max(max_d, 1e-6))
+            w_disk = max(0.014 * largo, 0.025)
+            color_p = "#3a4d30" if modo_p == "correa" else "#6b4f2b"
+            fig.add_trace(
+                go.Scatter(
+                    x=[xp - w_disk, xp + w_disk, xp + w_disk, xp - w_disk, xp - w_disk],
+                    y=[-alto_rel, -alto_rel, alto_rel, alto_rel, -alto_rel],
+                    mode="lines",
+                    name="Polea / Engrane",
+                    showlegend=(idx_p == 0),
+                    fill="toself",
+                    fillcolor="rgba(82, 104, 66, 0.26)" if modo_p == "correa" else "rgba(180, 120, 40, 0.24)",
+                    line=dict(color=color_p, width=2.2),
+                    hovertemplate=(
+                        f"{etq_p} ({modo_p}) en x={xp:.2f} {u_len}<br>"
+                        f"Ø={diam:g} {u_sec}<extra></extra>"
+                    ),
+                )
+            )
+            fig.add_annotation(
+                x=xp,
+                y=alto_rel + 0.14 if idx_p % 2 == 0 else -(alto_rel + 0.16),
+                text=f"{etq_p} (Ø{diam:g} {u_sec})",
+                showarrow=False,
+                font=dict(color=color_p, size=10),
+                bgcolor="rgba(255,255,255,0.88)",
+            )
 
     # Apoyos
     for idx, ap in enumerate(apoyos):

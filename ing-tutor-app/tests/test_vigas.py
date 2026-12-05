@@ -291,6 +291,66 @@ class TestVigasSingularidad(unittest.TestCase):
         with self.assertRaises(ValueError):
             calcular_propiedades_seccion({"tipo": "perfil_t", "h": 20.0, "b_f": 50.0, "t_f": 20.0, "t_w": 10.0})
 
+    def test_eje_con_poleas_correa_y_engrane_y_grafico_dcl(self) -> None:
+        """Valida conversión de poleas/engranes en vigas/ejes, equilibrio de torque y DCL visual."""
+        poleas = [
+            {
+                "etiqueta": "Polea C",
+                "modo": "correa",
+                "x": 0.4,
+                "diametro": 200.0,  # r = 0.10 m
+                "t1": 6.0,
+                "t2": 2.0,
+                "direccion_fuerza": "-y",
+                "sentido_torque": 1,
+            },
+            {
+                "etiqueta": "Engrane D",
+                "modo": "engrane",
+                "x": 0.9,
+                "diametro": 300.0,  # r = 0.15 m
+                "fuerza_tangencial": 4.0,
+                "angulo_presion_deg": 0.0,
+                "direccion_fuerza": "-y",
+                "sentido_torque": -1,
+            },
+        ]
+        res = calcular_viga_singularidad(
+            longitud=1.2,
+            apoyos=[{"tipo": "pasador", "x": 0.0}, {"tipo": "rodillo", "x": 1.2}],
+            cargas=[],
+            seccion={"tipo": "circular_maciza", "d": 50.0},
+            sy=320.0,
+            unidades="MPa",
+            poleas=poleas,
+        )
+        # Polea C: Fy = -(6+2) = -8 kN, T = +(6-2)*0.10 = +0.40 kN·m
+        # Engrane D (phi=0): Fy = -4 kN, T = -4*0.15 = -0.60 kN·m
+        self.assertEqual(len(res["poleas"]), 2)
+        self.assertAlmostEqual(res["poleas"][0]["f_y"], -8.0, places=6)
+        self.assertAlmostEqual(res["poleas"][0]["torque"], 0.40, places=6)
+        self.assertAlmostEqual(res["poleas"][1]["f_y"], -4.0, places=6)
+        self.assertAlmostEqual(res["poleas"][1]["torque"], -0.60, places=6)
+        # Suma de torques externos = +0.40 - 0.60 = -0.20 -> reacción torsional = +0.20 kN·m
+        self.assertAlmostEqual(res["reacciones"]["t_reac"], 0.20, places=6)
+        # Reacciones verticales: R_B * 1.2 - 8*0.4 - 4*0.9 = 0 -> R_B = 6.8/1.2 = 5.6667 kN, R_A = 6.3333 kN
+        reacs = res["reacciones"]["reacciones_apoyos"]
+        self.assertAlmostEqual(reacs[0]["ry"], 12.0 - (6.8 / 1.2), places=5)
+        self.assertAlmostEqual(reacs[1]["ry"], 6.8 / 1.2, places=5)
+        self.assertGreater(res["punto_critico"]["sigma_vm"], 0.0)
+
+        fig_dcl = crear_grafico_dcl_viga(
+            longitud=1.2,
+            apoyos=[{"tipo": "pasador", "x": 0.0}, {"tipo": "rodillo", "x": 1.2}],
+            cargas=res["entradas"]["cargas"],
+            reacciones=res["reacciones"],
+            unidades="MPa",
+            x_crit=res["punto_critico"]["x"],
+            poleas=res["poleas"],
+        )
+        self.assertIsInstance(fig_dcl, go.Figure)
+        self.assertTrue(any(tr.name == "Polea / Engrane" for tr in fig_dcl.data))
+
 
 if __name__ == "__main__":
     unittest.main()
