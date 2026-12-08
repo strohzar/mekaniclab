@@ -1549,3 +1549,139 @@ def crear_grafico_seccion_viga(resultado_viga: dict[str, Any]) -> go.Figure:
         legend=dict(y=-0.20),
     )
     return fig
+
+
+def crear_grafico_concentrador_chaflan(kt: float = 1.8) -> go.Figure:
+    """Dibuja un eje escalonado con chaflán/filete de hombro, líneas de flujo y pico Kt·σ_nom."""
+    fig = go.Figure()
+
+    # Geometría normalizada: parte ancha (x in [-2.6, -0.35], |y|<=1.0), chaflán/filete ([-0.35, 0.0]), parte angosta ([0.0, 2.5], |y|<=0.55)
+    t_arc = np.linspace(0.0, 0.5 * np.pi, 16)
+    r_vis = 0.25
+    x_fillet_sup = -0.25 + r_vis * np.sin(t_arc)
+    y_fillet_sup = 0.55 + r_vis * (1.0 - np.cos(t_arc))
+
+    xs_contorno = (
+        [-2.6, -0.25, -0.25]
+        + [float(v) for v in x_fillet_sup]
+        + [2.4, 2.4]
+        + [float(v) for v in reversed(x_fillet_sup)]
+        + [-0.25, -0.25, -2.6, -2.6]
+    )
+    ys_contorno = (
+        [1.0, 1.0, 0.80]
+        + [float(v) for v in y_fillet_sup]
+        + [0.55, -0.55]
+        + [-float(v) for v in reversed(y_fillet_sup)]
+        + [-0.80, -1.0, -1.0, 1.0]
+    )
+
+    fig.add_trace(
+        go.Scatter(
+            x=xs_contorno,
+            y=ys_contorno,
+            mode="lines",
+            fill="toself",
+            fillcolor="rgba(148, 163, 184, 0.16)",
+            line=dict(color=_COLOR_TEXTO, width=2.4),
+            name="Eje escalonado con chaflán (r)",
+            hoverinfo="skip",
+        )
+    )
+
+    # Líneas de flujo de esfuerzos (aprietan al rodear el chaflán/filete)
+    xs_flujo = np.linspace(-2.5, 2.3, 90)
+    y_starts = [-0.88, -0.68, -0.46, -0.23, 0.0, 0.23, 0.46, 0.68, 0.88]
+    for idx_f, y0 in enumerate(y_starts):
+        # Transición suave sigmoide desde D (|y|<=1.0) hacia d (|y|<=0.55) centrada antes de x=0
+        trans = 0.5 * (1.0 + np.tanh(4.2 * (xs_flujo + 0.12)))
+        y_end = y0 * 0.50
+        y_curve = y0 * (1.0 - trans) + y_end * trans
+        fig.add_trace(
+            go.Scatter(
+                x=xs_flujo,
+                y=y_curve,
+                mode="lines",
+                line=dict(color="#2563eb", width=1.5),
+                name="Flujo de esfuerzos" if idx_f == 0 else "flujo",
+                showlegend=(idx_f == 0),
+                hoverinfo="skip",
+            )
+        )
+
+    # Flechas de tracción aplicada en extremos
+    _agregar_flecha(fig, -2.65, 0.0, -3.15, 0.0, _COLOR_AZUL_ING, ancho=2.6)
+    _agregar_flecha(fig, 2.45, 0.0, 2.95, 0.0, _COLOR_AZUL_ING, ancho=2.6)
+    fig.add_annotation(x=-2.9, y=0.22, text="F", showarrow=False, font=dict(color=_COLOR_AZUL_ING, size=12))
+    fig.add_annotation(x=2.7, y=0.22, text="F", showarrow=False, font=dict(color=_COLOR_AZUL_ING, size=12))
+
+    # Zonas críticas rojas justo en el radio del chaflán
+    fig.add_trace(
+        go.Scatter(
+            x=[-0.08, -0.08],
+            y=[0.57, -0.57],
+            mode="markers",
+            marker=dict(size=12, color=_COLOR_ROJO, symbol="circle-open", line=dict(width=3, color=_COLOR_ROJO)),
+            name=f"Pico de esfuerzos σ_max = {kt:.1f} · σ_nom",
+        )
+    )
+
+    # Perfil comparativo en la sección angosta (x_base = 1.1): uniforme vs. concentrado
+    y_prof = np.linspace(-0.52, 0.52, 41)
+    x_base_p = 1.05
+    x_nom = np.full_like(y_prof, x_base_p + 0.42)
+    # En la garganta cerca del chaflán el esfuerzo sube hacia los bordes
+    factor_borde = 1.0 + (kt - 1.0) * (np.abs(y_prof) / 0.52) ** 3
+    x_pico = x_base_p + 0.42 * factor_borde
+    fig.add_trace(
+        go.Scatter(
+            x=x_nom,
+            y=y_prof,
+            mode="lines",
+            line=dict(color="#64748b", width=1.8, dash="dash"),
+            name="σ_nom uniforme",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=x_pico,
+            y=y_prof,
+            mode="lines",
+            line=dict(color=_COLOR_ROJO, width=2.4),
+            name="Perfil real junto al chaflán",
+        )
+    )
+
+    # Cotas y explicaciones clave
+    fig.add_annotation(x=-1.65, y=1.18, text="Zona ancha (D)", showarrow=False, font=dict(color=_COLOR_TEXTO, size=11))
+    fig.add_annotation(x=1.45, y=0.72, text="Zona angosta (d)", showarrow=False, font=dict(color=_COLOR_TEXTO, size=11))
+    fig.add_annotation(
+        x=-0.08,
+        y=0.60,
+        ax=-0.55,
+        ay=1.22,
+        text=f"Chaflán / radio r<br><b>σ_max = {kt:.1f} × σ_nom</b>",
+        showarrow=True,
+        arrowhead=2,
+        arrowcolor=_COLOR_ROJO,
+        font=dict(color=_COLOR_ROJO, size=11),
+        bgcolor="rgba(255,255,255,0.92)",
+    )
+    fig.add_annotation(
+        x=1.82,
+        y=-0.78,
+        text="Si r es muy pequeño → Kt sube<br>Si r es más amplio → Kt baja",
+        showarrow=False,
+        font=dict(color="#334155", size=10),
+        bgcolor="rgba(255,255,255,0.90)",
+    )
+
+    _estilo_base_layout(fig, f"Concentrador de esfuerzos en eje con chaflán / filete (Kt = {kt:.1f})")
+    fig.update_xaxes(range=[-3.4, 3.25], constrain="domain", visible=False)
+    fig.update_yaxes(range=[-1.45, 1.55], scaleanchor="x", scaleratio=1, constrain="domain", visible=False)
+    fig.update_layout(
+        height=390,
+        margin=dict(l=15, r=15, t=48, b=82),
+        legend=dict(orientation="h", yanchor="top", y=-0.06, xanchor="center", x=0.5),
+    )
+    return fig

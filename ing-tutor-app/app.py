@@ -4645,8 +4645,8 @@ def _renderizar_paso_a_paso_3d(res: dict[str, Any]) -> None:
     u_f = ent["unidad_fuerza"]
     u_m = ent["unidad_momento"]
 
-    with st.expander("📐 Paso a paso vectorial y de esfuerzos en LaTeX", expanded=False):
-        st.markdown("**1. Base ortonormal dextrógira en el plano de corte**")
+    with st.expander("📐 Paso a paso por traslación directa (F · d) y esfuerzos en LaTeX", expanded=False):
+        st.markdown("**1. Sistema de ejes locales en la sección de corte**")
         en, e1, e2 = base["e_n"], base["e_1"], base["e_2"]
         st.latex(
             rf"\hat{{e}}_n = {base['label_n']} = ({en[0]:.0f},{en[1]:.0f},{en[2]:.0f}), \quad "
@@ -4654,14 +4654,17 @@ def _renderizar_paso_a_paso_3d(res: dict[str, Any]) -> None:
             rf"\hat{{e}}_2 = {base['label_2']} = ({e2[0]:.0f},{e2[1]:.0f},{e2[2]:.0f})"
         )
 
-        st.markdown("**2. Descomposición de cargas y momento $\\vec{M} = \\sum(\\vec{r}_i \\times \\vec{F}_i)$**")
+        st.markdown("**2. Traslación directa carga por carga ($M = F \\cdot d_{\\perp}$) al centro del corte**")
         for cg in res["cargas_desglose"]:
             f_v, r_v, m_v = cg["fuerza"], cg["r"], cg["momento"]
+            st.markdown(f"- **{cg['etiqueta']}:**")
             st.latex(
-                rf"\text{{{cg['etiqueta']}: }} "
-                rf"\vec{{F}} = ({f_v[0]:+.4f},\,{f_v[1]:+.4f},\,{f_v[2]:+.4f})\text{{ {u_f}}}, \quad "
-                rf"\vec{{r}} = ({r_v[0]:+.3f},\,{r_v[1]:+.3f},\,{r_v[2]:+.3f})\text{{ {u_coord}}} \implies "
-                rf"\vec{{r}}\times\vec{{F}} = ({m_v[0]:+.4f},\,{m_v[1]:+.4f},\,{m_v[2]:+.4f})\text{{ {u_m}}}"
+                rf"\text{{Componentes: }} F_x={f_v[0]:+.3f},\; F_y={f_v[1]:+.3f},\; F_z={f_v[2]:+.3f}\text{{ {u_f}}} \quad "
+                rf"\big|\quad \text{{Brazos: }} d_x={r_v[0]:+.3f},\; d_y={r_v[1]:+.3f},\; d_z={r_v[2]:+.3f}\text{{ {u_coord}}}"
+            )
+            st.latex(
+                rf"\text{{Momentos generados (}}F\cdot d_\perp\text{{): }} "
+                rf"M_x = {m_v[0]:+.4f},\quad M_y = {m_v[1]:+.4f},\quad M_z = {m_v[2]:+.4f}\text{{ {u_m}}}"
             )
 
         fg = res_c["fuerza_global"]

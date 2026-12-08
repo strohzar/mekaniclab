@@ -17,6 +17,7 @@ from core.mohr import calcular_mohr_2d
 from core.vigas import calcular_viga_singularidad
 from ui.graficos import (
     crear_grafico_circulo_mohr,
+    crear_grafico_concentrador_chaflan,
     crear_grafico_dcl_viga,
     crear_grafico_diagramas_v_m,
     crear_grafico_distribucion_cilindro,
@@ -530,93 +531,101 @@ def _tutorial_cilindros_esferas(on_navegar: Callable[[str], None], modulo_cil: s
 
 
 def _tutorial_combinados_3d(on_navegar: Callable[[str], None], modulo_3d: str) -> None:
-    """Guía desde cero para postes acodados y ménsulas en 3D (Beer & Johnston P8.73)."""
-    st.subheader("🧊 Esfuerzos Combinados en 3D desde cero")
+    """Guía desde cero usando traslación directa carga por carga (M = F·d), sin matrices."""
+    st.subheader("🧊 Esfuerzos Combinados en 3D desde cero (Método de Traslación Directa)")
 
-    st.markdown("#### 💡 1. Intuición física (sin fórmulas)")
+    st.markdown("#### 💡 1. Intuición física (sin matrices ni productos cruz)")
     st.markdown(
-        "- Imagina empujar el extremo de un **letrero en forma de L** o apretar una **llave de tubo**: aunque solo apliques **una fuerza** en la punta, "
-        "la base siente varios efectos al mismo tiempo: intenta **aplastarse o estirarse** ($F_a$), **doblarse** hacia adelante o hacia los lados ($M_1, M_2$), "
-        "**retorcerse** sobre su propio eje ($T$) y **cortarse lateralmente** ($V_1, V_2$).\n"
-        "- Para resolver cualquier pieza espacial sin adivinar signos a ciegas, hacemos un **corte imaginario** en el plano que queremos revisar "
-        "y trasladamos todas las fuerzas hasta el centro de ese corte usando un solo vector brazo $\\vec{r}$."
+        "- Imagina empujar el extremo de un **letrero en forma de L** o girar una **llave de tubo**. "
+        "No hace falta usar determinantes $3\\times 3$ para saber qué siente la base: basta con **trasladar cada fuerza individual** "
+        "al punto de estudio (el corte) junto con el **momento de palanca $M = F \\cdot d_{\\perp}$** que produce esa fuerza.\n"
+        "- Cada componente de fuerza se convierte así en efectos muy fáciles de imaginar:\n"
+        "  - Si empuja o jala **a lo largo del poste** $\\to$ lo **aplasta o estira** ($\\sigma = F/A$).\n"
+        "  - Si tiene un brazo lateral paralelo al corte (como girar una manivela) $\\to$ lo **retuerce** ($T = F \\cdot d$).\n"
+        "  - Si tiene una distancia perpendicular que lo hace doblarse como palanca $\\to$ produce **flexión** ($M = F \\cdot d$) que estira un lado y comprime el opuesto."
     )
 
     st.markdown("#### 🔤 2. Diccionario de símbolos y unidades")
     st.markdown(
         "| Símbolo | Significado en palabras simples | Unidades comunes |\n"
         "|---|---|---|\n"
-        "| $O_{\\text{corte}}$ | Centro del corte imaginario donde quieres calcular los esfuerzos. | $\\text{in}$, $\\text{m}$ |\n"
-        "| $\\vec{r}$ | Vector brazo que siempre apunta **desde el centro del corte hacia el punto donde actúa la fuerza**: $\\vec{r} = \\vec{P}_F - \\vec{O}_{\\text{corte}}$. | $\\text{in}$, $\\text{m}$ |\n"
-        "| $\\vec{F}$ | Vector fuerza aplicado en 3D, obtenido multiplicando su magnitud por la dirección unitaria $\\vec{u}_{DE}$. | $\\text{kip}$, $\\text{kN}$ |\n"
-        "| $\\vec{M}$ | Vector momento en el corte: $\\vec{M} = \\vec{r} \\times \\vec{F}$. Su componente a lo largo del eje es **torsión ($T$)**; las otras dos son **flexión**. | $\\text{kip}\\cdot\\text{in}$, $\\text{kN}\\cdot\\text{m}$ |\n"
-        "| $H$ | Punto específico sobre la superficie del corte donde evalúas $(\\sigma_H, \\tau_H)$. | — |"
+        "| $F_x,\\;F_y,\\;F_z$ | Componentes simples de la fuerza (izquierda/derecha, arriba/abajo, adelante/atrás). | $\\text{kip}$, $\\text{kN}$ |\n"
+        "| $d_\\perp$ | Distancia perpendicular (brazo de palanca) desde la línea de la fuerza hasta el corte. | $\\text{in}$, $\\text{m}$ |\n"
+        "| $P\\;(\\text{o }F_a)$ | Carga axial que aplasta o estira directamente el corte ($\\sigma = P/A$). | $\\text{kip}$, $\\text{kN}$ |\n"
+        "| $M = F \\cdot d_\\perp$ | Momento flector que dobla la pieza en un plano ($\\sigma = \\pm M c / I$). | $\\text{kip}\\cdot\\text{in}$, $\\text{kN}\\cdot\\text{m}$ |\n"
+        "| $T = F \\cdot d_\\perp$ | Par torsor que retuerce la pieza alrededor de su eje ($\\tau = T r / J$). | $\\text{kip}\\cdot\\text{in}$, $\\text{kN}\\cdot\\text{m}$ |\n"
+        "| $H$ | Punto específico sobre el corte donde sumas los efectos individuales de todas las cargas. | — |"
     )
 
-    st.markdown("#### 🧭 3. Paso a paso desde cero")
+    st.markdown("#### 🧭 3. Paso a paso desde cero (método carga por carga)")
     st.markdown(
-        "1. **Haz el corte imaginario** pasando por el punto $H$ y ubica su centroide $O_{\\text{corte}}$.\n"
-        "2. **Arma los vectores $\\vec{F}$ y $\\vec{r}$:** recuerda la regla sagrada de la flecha: $\\vec{r}$ siempre va **del corte hacia la fuerza** ($\\vec{P}_{\\text{aplicación}} - \\vec{O}_{\\text{corte}}$).\n"
-        "3. **Calcula el momento trasladado $\\vec{M} = \\vec{r} \\times \\vec{F}$** (regla de la mano derecha / determinante $3\\times 3$).\n"
-        "4. **Separa qué componente causa $\\sigma$ y cuál causa $\\tau$ en el corte:**\n"
-        "   - **Esfuerzos normales ($\\sigma$):** fuerza a lo largo del eje del tubo ($\\sigma = F_a/A$) $+$ momentos flectores perpendiculares al eje ($\\sigma = \\pm M c / I$).\n"
-        "   - **Esfuerzos cortantes ($\\tau$):** torque girando alrededor del eje del tubo ($\\tau = T r / J$) $+$ cortantes transversales ($\\tau = V Q / It$)."
+        "1. **Haz el corte imaginario** en la sección donde está tu punto de estudio $H$.\n"
+        "2. **Descompón cualquier fuerza inclinada** en sus fuerzas simples $F_x, F_y, F_z$ (usando un triángulo rectángulo o $\\sin/\\cos$).\n"
+        "3. **Traslada cada carga individual hasta el corte** con su brazo perpendicular $d_\\perp$:\n"
+        "   - Pregunta física 1: *¿Esta componente aplasta/estira el corte?* ($\\sigma = \\pm P/A$)\n"
+        "   - Pregunta física 2: *¿A qué distancia perpendicular pasa del eje del corte?* $\\implies$ produce **$M = F \\cdot d_\\perp$** (dobla) o **$T = F \\cdot d_\\perp$** (retuerce).\n"
+        "   - Pregunta física 3: *En el punto $H$, ¿ese doblado estira ($+$), comprime ($-$) o pasa por el eje neutro ($0$)?*\n"
+        "4. **Suma todos los $\\sigma$ y todos los $\\tau$** que llegan a $H$ (principio de superposición) y pásalos a Mohr 2D."
     )
     st.latex(
-        r"\vec{F} = F\,\frac{\vec{P}_E - \vec{P}_D}{\|\vec{P}_E - \vec{P}_D\|}, \qquad "
-        r"\vec{M} = \vec{r} \times \vec{F}, \qquad "
-        r"\sigma_H = \frac{F_a}{A} \pm \frac{M_1 c_2}{I_1} \pm \frac{M_2 c_1}{I_2}"
+        r"\sigma_H = \sum \frac{\pm P}{A} + \sum \frac{\pm M \, c}{I}, \qquad "
+        r"\tau_H = \sum \frac{\pm T \, r}{J} + \sum \frac{\pm V Q}{I t} \qquad "
+        r"\text{con }\; M = F \cdot d_\perp,\;\; T = F \cdot d_\perp"
     )
 
     st.divider()
-    st.markdown("### 📝 4. Ejemplo guiado paso a paso (Beer & Johnston P8.73)")
+    st.markdown("### 📝 4. Ejemplo guiado carga por carga (Beer & Johnston P8.73 — sin matrices)")
     st.info(
-        "**Enunciado:** Al poste circular $ABD$ ($D = 2.4\\text{ in}$) empotrado en $A(0,0,0)$ se le aplica en $D(6, 12, 0)\\text{ in}$ "
+        "**Enunciado:** Al poste circular $ABD$ ($D = 2.4\\text{ in}$, radio $r = 1.2\\text{ in}$) se le aplica en $D(6, 12, 0)\\text{ in}$ "
         "un cable tirando con $F = 2.8\\text{ kips}$ hacia $E(6, 0, -5)\\text{ in}$. "
-        "Calcula los esfuerzos en el punto **$H$** ubicado en la cara $+z$ del corte horizontal $y = 4\\text{ in}$."
+        "Calcula los esfuerzos en el punto **$H$** (cara frontal $+z$ del corte horizontal a $y = 4\\text{ in}$)."
     )
 
-    st.markdown("**Paso A · Convertir el cable $D \\to E$ en el vector fuerza $\\vec{F}$:**")
-    st.latex(
-        r"\overrightarrow{DE} = E - D = (6-6,\; 0-12,\; -5-0) = (0,\; -12,\; -5)\text{ in}, \qquad "
-        r"\|\overrightarrow{DE}\| = \sqrt{0^2 + (-12)^2 + (-5)^2} = \sqrt{144 + 25} = 13\text{ in}"
+    st.markdown("**Paso A · Descomponer la fuerza inclinada en solo 2 cargas simples ($F_y$ y $F_z$):**")
+    st.markdown(
+        "De $D(6, 12, 0)$ a $E(6, 0, -5)$, el cable NO se mueve en $x$, baja $12\\text{ in}$ en $y$ y retrocede $5\\text{ in}$ en $z$. "
+        "La diagonal del triángulo $5\\text{-}12\\text{-}13$ mide $\\sqrt{12^2 + 5^2} = 13\\text{ in}$, así que:"
     )
     st.latex(
-        r"\vec{F} = 2.8\,\frac{(0, -12, -5)}{13} = (0,\; -2.585,\; -1.077)\text{ kips}"
-    )
-    st.caption("Lectura física: como el corte es un poste vertical (+y), Fy = -2.585 kips lo aplasta (axial) y Fz = -1.077 kips lo corta hacia -z.")
-
-    st.markdown("**Paso B · Vector brazo $\\vec{r}$ desde el centro del corte $O(0,4,0)$ hacia $D(6,12,0)$:**")
-    st.latex(
-        r"\vec{r} = D - O = (6 - 0,\; 12 - 4,\; 0 - 0) = (6,\; 8,\; 0)\text{ in}"
+        r"F_y = 2.8 \left(\frac{12}{13}\right) = 2.585\text{ kips (hacia abajo }\downarrow\text{)}, \qquad "
+        r"F_z = 2.8 \left(\frac{5}{13}\right) = 1.077\text{ kips (hacia atrás }-z\text{)}"
     )
 
-    st.markdown("**Paso C · Producto vectorial $\\vec{M} = \\vec{r} \\times \\vec{F}$ (cuenta completa):**")
-    st.latex(
-        r"\vec{M} = \begin{vmatrix}\hat{i} & \hat{j} & \hat{k} \\ 6 & 8 & 0 \\ 0 & -2.585 & -1.077\end{vmatrix}"
-    )
-    st.latex(
-        r"M_x = (8)(-1.077) - (0)(-2.585) = -8.615\text{ kip}\cdot\text{in} \quad\text{(flector que estira } +z\text{ donde está } H\text{!)}"
-    )
-    st.latex(
-        r"M_y = -\bigl[(6)(-1.077) - 0\bigr] = +6.462\text{ kip}\cdot\text{in} \quad\text{(par torsor } T\text{ sobre el poste)}"
-    )
-    st.latex(
-        r"M_z = (6)(-2.585) - 0 = -15.508\text{ kip}\cdot\text{in} \quad\text{(eje neutro pasa por } x=0 \implies \text{aporta } 0 \text{ en } H\text{!)}"
-    )
-
-    st.markdown("**Paso D · Propiedades de sección ($r = 1.2\\text{ in}$) y suma en $H(0, 4, +1.2)$:**")
+    st.markdown("**Paso B · Propiedades del círculo ($r = 1.2\\text{ in}$):**")
     st.latex(
         r"A = \pi r^2 = \pi(1.2)^2 = 4.524\text{ in}^2, \qquad "
         r"I = \frac{\pi r^4}{4} = 1.629\text{ in}^4, \qquad "
         r"J = \frac{\pi r^4}{2} = 3.257\text{ in}^4"
     )
-    st.latex(
-        r"\sigma_H = \frac{F_y}{A} - \frac{M_x \, z_H}{I} = \frac{-2.585}{4.524} - \frac{(-8.615)(1.2)}{1.629} = -0.571 + 6.348 = +5.777\text{ ksi}"
+
+    st.markdown("**Paso C · Trasladar CADA carga individual al corte en $y = 4\\text{ in}$:**")
+    st.markdown(
+        "1. **Carga 1: Fuerza vertical $F_y = 2.585\\text{ kips}$ ($\\downarrow$) aplicada a $d_x = 6\\text{ in}$ del eje del poste:**\n"
+        "   - *Efecto directo (axial):* al bajar por el poste, **aplasta** todo el corte por igual:\n"
+        "     $$\\sigma_1 = -\\frac{2.585}{4.524} = -0.571\\text{ ksi (compresión)}$$\n"
+        "   - *Momento de palanca:* con su brazo lateral $d_x = 6\\text{ in}$, intenta doblar el poste hacia la derecha ($M_z = 2.585 \\times 6 = 15.51\\text{ kip}\\cdot\\text{in}$). "
+        "Pero como $H$ está justo en el centro frontal ($x = 0$), **el eje neutro de este doblado pasa por $H \\implies \\sigma_{\\text{flex},1} = 0$**.\n"
+        "2. **Carga 2: Fuerza hacia atrás $F_z = 1.077\\text{ kips}$ ($-z$) aplicada a $d_x = 6\\text{ in}$ lateral y $d_y = 12 - 4 = 8\\text{ in}$ arriba del corte:**\n"
+        "   - *Efecto torsor (como llave de tubo):* empuja el brazo de $d_x = 6\\text{ in}$ haciendo girar el poste sobre su propio eje:\n"
+        "     $$T = F_z \\cdot d_x = 1.077 \\times 6 = 6.462\\text{ kip}\\cdot\\text{in} \\implies \\tau_T = \\frac{T\\,r}{J} = \\frac{6.462(1.2)}{3.257} = +2.381\\text{ ksi}$$\n"
+        "   - *Efecto de flexión (dobla hacia atrás):* como está $d_y = 8\\text{ in}$ por encima del corte, empuja la cabeza hacia $-z$, **estirando la cara frontal $+z$ donde está $H$**:\n"
+        "     $$M_x = F_z \\cdot d_y = 1.077 \\times 8 = 8.615\\text{ kip}\\cdot\\text{in} \\implies \\sigma_{\\text{flex},2} = +\\frac{M_x\\,r}{I} = +\\frac{8.615(1.2)}{1.629} = +6.348\\text{ ksi}$$\n"
+        "   - *Cortante transversal:* $V_z = 1.077\\text{ kips}$ produce cortante máximo en los costados ($x=\\pm r$), pero **vale $0$ en la cara frontal $H$**."
     )
+
+    st.markdown("**Paso D · Suma final en el punto $H$:**")
     st.latex(
-        r"\tau_H = \frac{T\,r}{J} + \underbrace{\tau_{\text{cort}}(V_z)}_{0\text{ en el borde }+z} = \frac{6.462(1.2)}{3.257} = +2.381\text{ ksi}"
+        r"\sigma_H = -0.571 + 0 + 6.348 = +5.777\text{ ksi (tracción)}, \qquad "
+        r"\tau_H = 2.381 + 0 = 2.381\text{ ksi}"
     )
+
+    with st.expander("📐 Alternativa vectorial: comprobación con M = r × F (opcional)", expanded=False):
+        st.markdown("Si prefieres verificar los signos con determinante $3\\times 3$, con $\\vec{r} = (6, 8, 0)\\text{ in}$ y $\\vec{F} = (0, -2.585, -1.077)\\text{ kips}$:")
+        st.latex(
+            r"\vec{M} = \vec{r} \times \vec{F} = \begin{vmatrix}\hat{i} & \hat{j} & \hat{k} \\ 6 & 8 & 0 \\ 0 & -2.585 & -1.077\end{vmatrix} "
+            r"= (-8.615,\; +6.462,\; -15.508)\text{ kip}\cdot\text{in}"
+        )
+        st.caption("Observa que las magnitudes (-8.615, +6.462, -15.508) son exactamente las mismas que obtuvimos arriba con F·d.")
 
     res_3d = calcular_combinados_3d(
         eje_corte="+y",
@@ -641,22 +650,22 @@ def _tutorial_combinados_3d(on_navegar: Callable[[str], None], modulo_3d: str) -
     st.plotly_chart(crear_grafico_esquema_3d(res_3d), width="stretch", theme=None)
     st.markdown(
         "**👀 Qué debes mirar en el gráfico 3D:**\n"
-        "- La línea **azul** dibuja el poste vertical y el brazo horizontal hasta $D(6, 12, 0)$.\n"
-        "- La flecha **verde** muestra la dirección inclinada real $D \\to E$ del cable tirando hacia abajo y atrás.\n"
-        "- El plano gris a $y = 4\\text{ in}$ indica tu corte imaginario, con el **punto rojo H** en la cara frontal $+z$."
+        "- La línea **azul** dibuja el poste vertical hasta $y=12\\text{ in}$ y el brazo horizontal de $6\\text{ in}$ hasta $D$.\n"
+        "- La flecha **verde** muestra el cable tirando hacia abajo ($F_y$) y hacia atrás ($F_z$).\n"
+        "- El plano gris a $y = 4\\text{ in}$ indica el corte de estudio (por eso el brazo vertical hasta el corte mide $12 - 4 = 8\\text{ in}$) y el **punto rojo H** está en la cara frontal $+z$."
     )
 
     st.warning(
         "**⚠️ Errores típicos de principiante:**\n"
-        "- **Invertir el producto cruz $\\vec{r} \\times \\vec{F}$ como $\\vec{F} \\times \\vec{r}$:** cambia todos los signos de $M_x, M_y, M_z$. "
-        "Siempre coloca primero $\\vec{r}$ (desde el corte hacia la fuerza) y debajo $\\vec{F}$.\n"
-        "- **Sumar el cortante transversal $VQ/It$ en la fibra extrema de flexión:** en un círculo sólido, sobre la cara frontal $+z$ ($c_1 = r$) donde $M_x$ es máximo, $V_z$ genera cortante $0$; en cambio en el punto lateral $K$ ($c_2 = r$, cara $+x$), $V_z$ sí alcanza su máximo $4V/(3A)$."
+        "- **Medir el brazo hasta la base ($12\\text{ in}$) en vez de hasta el corte ($8\\text{ in}$):** si te piden esfuerzos a $y = 4\\text{ in}$, la altura que dobla esa sección es $12 - 4 = 8\\text{ in}$.\n"
+        "- **Sumar un flector cuyo eje neutro pasa por $H$:** si una fuerza dobla hacia la derecha ($M_z$), un punto en la línea media ($H$) ni se estira ni se comprime por esa carga.\n"
+        "- **Sumar cortante transversal $VQ/It$ en el borde incorrecto:** el cortante transversal es $0$ justo donde la flexión es máxima (en $H$), pero sí alcanza $4V/(3A)$ en los laterales ($K$)."
     )
     _boton_ir_a_modulo("🎯 Practicar en Combinados 3D", "tut_go_3d", modulo_3d, on_navegar)
 
 
 def _tutorial_falla_y_kt(on_navegar: Callable[[str], None], modulo_mohr: str) -> None:
-    """Guía desde cero para criterios de falla dúctil/frágil y concentradores Kt/Kts."""
+    """Guía desde cero para selección de teoría de falla y visualización de concentradores Kt."""
     st.subheader("🛡️ Criterios de Falla Estática y Concentradores $K_t, K_{ts}$")
 
     st.markdown("#### 💡 1. Intuición física (sin fórmulas)")
@@ -667,28 +676,50 @@ def _tutorial_falla_y_kt(on_navegar: Callable[[str], None], modulo_mohr: str) ->
         "Por eso los materiales frágiles como el hierro fundido usan resistencias últimas ($S_{ut}$ en tracción y $S_{uc}$ en compresión, donde aguantan mucho más aplastamiento).\n"
         "- **Factor de seguridad ($n$):** imagina que un puente aguanta $100$ toneladas y solo dejas pasar camiones de $50$ toneladas; tienes $n = 100/50 = 2.0$. "
         "**Si $n > 1$ es SEGURO**; si $n = 1$ está en el límite exacto; **si $n < 1$ FALLA**.\n"
-        "- **¿Qué es físicamente un concentrador $K_t$?** Imagina un río tranquilo cuyas líneas de agua chocan con un peñasco o un agujero en una placa. "
-        "Para rodear el obstáculo, las líneas de esfuerzo se **aprietan** justo en los bordes del agujero, multiplicando el esfuerzo local por $K_t > 1$."
+        "- **¿Qué es físicamente un concentrador $K_t$?** Imagina un río tranquilo pasando por un canal que de pronto se estrecha con un **chaflán** o encuentra un **agujero**. "
+        "Para pasar por la zona más angosta, las líneas de esfuerzo se **aprietan** justo en el radio del chaflán o borde del agujero, disparando el esfuerzo local hasta $K_t$ veces el valor promedio."
     )
 
-    st.markdown("#### 🔤 2. Diccionario de símbolos y comparación rápida")
+    with st.container(border=True):
+        st.markdown("#### 🧭 Criterio para selección de teoría de falla (Árbol de decisión paso a paso)")
+        st.markdown(
+            "Cuando tienes un problema de diseño estático, sigue estas **3 preguntas en orden** (criterio de Shigley):\n"
+            "1. **¿El material es dúctil o frágil?** *(Mira su elongación a la fractura $\\varepsilon_f$)*:\n"
+            "   - **$\\varepsilon_f \\ge 5\\%$ $\\implies$ Material Dúctil** (aceros estructurales, aleaciones de aluminio, cobre, latón): la pieza avisa doblándose/fluyendo ($S_y$).\n"
+            "   - **$\\varepsilon_f < 5\\%$ $\\implies$ Material Frágil** (hierro fundido gris, vidrio, cerámicas, aceros muy templados): se rompe sin avisar ($S_{ut}, S_{uc}$).\n"
+            "2. **Si es DÚCTIL, pregunta: ¿$S_{yt} = S_{yc}$?**\n"
+            "   - **Sí y buscas rapidez / margen conservador** $\\implies$ elige **Tresca (MSS)** *(es el más seguro/conservador, hasta ~15.5% más estricto en torsión pura)*.\n"
+            "   - **Sí y buscas máxima precisión con ensayos reales** $\\implies$ elige **Von Mises (Energía de Distorsión, DE)** *(estándar industrial)*.\n"
+            "   - **No ($S_{yt} \\neq S_{yc}$)** $\\implies$ elige **Mohr-Coulomb Dúctil**.\n"
+            "3. **Si es FRÁGIL:**\n"
+            "   - **Diseño conservador (más estricto)** $\\implies$ elige **Mohr-Coulomb Frágil (BCM)**.\n"
+            "   - **Mejor ajuste experimental (recomendado para hierro fundido)** $\\implies$ elige **Mohr Modificado (MM)**."
+        )
+        st.markdown(
+            "| Pregunta / Caso | Teoría recomendada | ¿Por qué elegirla? |\n"
+            "|---|---|---|\n"
+            "| Acero/aluminio ($\\varepsilon_f \\ge 5\\%$), diseño exacto | **Von Mises** | Mejor ajuste experimental para metales dúctiles. |\n"
+            "| Acero/aluminio ($\\varepsilon_f \\ge 5\\%$), cálculo rápido conservador | **Tresca** | Más simple y siempre del lado seguro. |\n"
+            "| Metal dúctil con distinta fluencia ($S_{yt} \\neq S_{yc}$) | **Mohr-Coulomb Dúctil** | Considera asimetría entre tracción y compresión. |\n"
+            "| Hierro fundido / frágil ($\\varepsilon_f < 5\\%$), conservador | **Mohr-Coulomb Frágil** | Limita conservadoramente el Cuadrante IV. |\n"
+            "| Hierro fundido / frágil ($\\varepsilon_f < 5\\%$), preciso | **Mohr Modificado** | Coincide mucho mejor con fracturas reales en Q-IV. |"
+        )
+
+    st.markdown("#### 🔎 Visualización del concentrador de esfuerzos en un chaflán / filete ($K_t$)")
+    st.plotly_chart(crear_grafico_concentrador_chaflan(kt=1.8), width="stretch", theme=None)
     st.markdown(
-        "| Símbolo / Criterio | Qué significa / Cuándo usarlo | Comportamiento |\n"
-        "|---|---|---|\n"
-        "| $S_y$ ($S_{yt}, S_{yc}$) | Límite donde un metal dúctil empieza a deformarse permanentemente. | Dúctil |\n"
-        "| $S_{ut},\\;S_{uc}$ | Resistencia última a la rotura en tracción ($S_{ut}$) y en compresión ($S_{uc}$). | Frágil |\n"
-        "| **Tresca** ($\\sigma_{\\text{Tresca}}$) | El más **conservador** (exagera ligeramente la seguridad); forma un hexágono. | Dúctil ($S_{yt}=S_{yc}$) |\n"
-        "| **Von Mises** ($\\sigma'$) | El **estándar industrial más exacto** para aceros, aluminios y latones; forma una elipse suave. | Dúctil |\n"
-        "| **Mohr-Coulomb Frágil** | Línea recta conservadora entre $S_{ut}$ y $-S_{uc}$ en Cuadrante IV. | Frágil conservador |\n"
-        "| **Mohr Modificado** | Ajuste experimental mucho más fiel a ensayos reales de hierros fundidos. | Frágil recomendado |"
+        "**👀 Qué debes mirar en la figura del chaflán:**\n"
+        "- Las líneas azules entran uniformes por la zona ancha ($D$), pero al cruzar el **chaflán/filete de radio $r$** se curvan bruscamente y se **amontonan en los bordes**.\n"
+        "- En el gráfico de perfil derecho, la línea gris punteada sería el esfuerzo promedio ($\\sigma_{\\text{nom}} = F/A_{\\text{angosta}}$), mientras la **curva roja** muestra el pico real $\\sigma_{\\max} = K_t\\,\\sigma_{\\text{nom}}$ en el borde del chaflán.\n"
+        "- **Regla de diseño:** un chaflán redondeado con **radio $r$ más grande** suaviza las curvas y reduce $K_t$; una esquina viva ($r \\to 0$) dispara $K_t$ y puede iniciar grietas."
     )
 
     st.markdown("#### 🧭 3. Paso a paso desde cero")
     st.markdown(
-        "1. **Multiplica los esfuerzos nominales por $K_t$ y $K_{ts}$** si hay agujeros, ranuras o cambios de diámetro "
+        "1. **Multiplica los esfuerzos nominales por $K_t$ y $K_{ts}$** si hay chaflanes, agujeros o ranuras "
         "(en materiales **dúctiles** bajo carga estática la fluencia local redistribuye el pico y suele usarse $K_t = 1$; en materiales **frágiles** es **obligatorio** multiplicar siempre por $K_t$).\n"
         "2. **Calcula los esfuerzos principales** $\\sigma_1 \\ge \\sigma_2$ (y recuerda $\\sigma_3 = 0$ en esfuerzo plano).\n"
-        "3. **Aplica el criterio correspondiente:**"
+        "3. **Aplica el criterio elegido con tu árbol de decisión:**"
     )
     st.latex(
         r"\text{Von Mises: }\;\sigma' = \sqrt{\sigma_1^2 - \sigma_1\sigma_2 + \sigma_2^2}, \qquad "

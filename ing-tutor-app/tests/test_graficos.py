@@ -16,6 +16,7 @@ from core.mohr import calcular_mohr_2d  # noqa: E402
 from ui.graficos import (  # noqa: E402
     crear_esquema_elemento_plano_editable,
     crear_grafico_circulo_mohr,
+    crear_grafico_concentrador_chaflan,
     crear_grafico_elemento_diferencial,
     crear_grafico_envolvente_falla,
 )
@@ -80,6 +81,14 @@ class TestGraficosMohr(unittest.TestCase):
         fig_cero = crear_esquema_elemento_plano_editable(0.0, 0.0, 0.0, unidad="MPa", theta_deg=0.0)
         self.assertIsInstance(fig_cero, go.Figure)
         self.assertTrue(any("Sin esfuerzos aplicados" in (a.text or "") for a in fig_cero.layout.annotations))
+
+    def test_grafico_concentrador_chaflan(self) -> None:
+        fig_kt = crear_grafico_concentrador_chaflan(kt=1.8)
+        self.assertIsInstance(fig_kt, go.Figure)
+        self.assertEqual(fig_kt.layout.font.color, "#0f172a")
+        self.assertEqual(fig_kt.layout.xaxis.constrain, "domain")
+        self.assertEqual(fig_kt.layout.yaxis.constrain, "domain")
+        self.assertLess(fig_kt.layout.legend.y, 0.0)
 
 
 if __name__ == "__main__":
