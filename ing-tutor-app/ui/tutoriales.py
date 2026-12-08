@@ -1,4 +1,9 @@
-"""Módulo educativo de tutoriales paso a paso con ejemplos ilustrados para MecánikLab."""
+"""Módulo educativo de tutoriales paso a paso para principiantes en MecánikLab.
+
+Diseñado sin asumir conocimientos previos: cada tema parte de la intuición física,
+define sus símbolos y unidades, muestra una receta ordenada, desarrolla el ejemplo
+completo sin saltarse álgebra y explica cómo leer cada gráfico determinista.
+"""
 
 from __future__ import annotations
 
@@ -38,169 +43,339 @@ def _boton_ir_a_modulo(
 
 
 def _tutorial_circulo_mohr(on_navegar: Callable[[str], None], modulo_mohr: str) -> None:
-    """Guía paso a paso con ejemplo ilustrado para el Círculo de Mohr 2D."""
-    st.subheader("⚙️ Cómo dibujar y leer el Círculo de Mohr 2D")
+    """Guía desde cero para entender, dibujar y leer el Círculo de Mohr 2D."""
+    st.subheader("⚙️ Círculo de Mohr 2D desde cero")
+
+    st.markdown("#### 💡 1. Intuición física (sin fórmulas)")
     st.markdown(
-        "El Círculo de Mohr convierte las ecuaciones trigonométricas de transformación de esfuerzos "
-        "en una construcción geométrica sencilla sobre el plano $(\\sigma, \\tau)$."
+        "- **Esfuerzo normal ($\\sigma$):** imagina tomar un borrador de goma. Si lo **estiras** por sus extremos, "
+        "los átomos intentan separarse (**tracción**, signo $+$). Si lo **aplastas**, se aprietan entre sí (**compresión**, signo $-$).\n"
+        "- **Esfuerzo cortante ($\\tau$):** imagina una **baraja de cartas** sobre la mesa y empujas la carta superior "
+        "hacia un lado mientras la mesa frena la de abajo. Las capas intentan **resbalar** una sobre otra, como unas **tijeras** cortando papel.\n"
+        "- **¿Por qué giramos un cuadrito?** Un material casi nunca falla exactamente en dirección horizontal o vertical; "
+        "suele agrietarse en planos inclinados (como una viga de madera o una tiza torcida que se parte a $45^\\circ$). "
+        "El **Círculo de Mohr** es un mapa visual que te deja ver de un vistazo qué pasa en *todos* los ángulos de corte posibles sin repetir fórmulas trigonométricas una y otra vez."
     )
 
-    st.markdown("#### Paso 1: Verifica la convención de signos en tu elemento diferencial")
+    st.markdown("#### 🔤 2. Diccionario de símbolos y unidades")
     st.markdown(
-        "- **Esfuerzos normales ($\\sigma_x, \\sigma_y$):** positivos en **tracción** (salen de la cara) y negativos en **compresión** (entran).\n"
-        "- **Esfuerzo cortante ($\\tau_{xy}$):** positivo si apunta hacia **arriba** en la cara $+x$ (genera un par antihorario sobre las caras $x$).\n"
-        "- **Ejes del círculo:** eje horizontal $\\sigma$ positivo a la derecha y eje vertical $\\tau$ **positivo hacia abajo** (convención Hibbeler/Shigley para que un giro $\\theta$ antihorario en la pieza sea $2\\theta$ antihorario en el círculo)."
+        "| Símbolo | Significado en palabras simples | Unidades comunes |\n"
+        "|---|---|---|\n"
+        "| $\\sigma_x,\\;\\sigma_y$ | Empuje o estirón perpendicular en las caras horizontal ($x$) y vertical ($y$). $+$ tracción, $-$ compresión. | $\\text{MPa}$, $\\text{ksi}$, $\\text{psi}$ |\n"
+        "| $\\tau_{xy}$ | Fuerza de resbalamiento paralela a las caras. Positivo si en la cara derecha ($+x$) apunta **hacia arriba**. | $\\text{MPa}$, $\\text{ksi}$, $\\text{psi}$ |\n"
+        "| $\\theta$ | Ángulo real que giras el corte dentro de la pieza física ($+$ antihorario). | Grados ($^\\circ$) |\n"
+        "| $\\sigma_{\\text{prom}},\\;R$ | Centro horizontal y radio del círculo de Mohr (también coincide con $\\tau_{\\max,\\text{plano}}$). | $\\text{MPa}$, $\\text{ksi}$ |\n"
+        "| $\\sigma_1,\\;\\sigma_2$ | **Esfuerzos principales:** el mayor estirón posible ($\\sigma_1$) y el mínimo/mayor compresión ($\\sigma_2$) donde el cortante desaparece. | $\\text{MPa}$, $\\text{ksi}$ |\n"
+        "| $\\theta_{p1},\\;\\theta_s$ | Ángulo donde ocurren los esfuerzos principales ($\\theta_{p1}$) y el cortante máximo en el plano ($\\theta_s$). | Grados ($^\\circ$) |"
     )
 
-    st.markdown("#### Paso 2: Ubica el centro $C$ y los puntos de referencia $X$ e $Y$")
+    with st.container(border=True):
+        st.markdown("#### 🔍 Tres claves visuales para entender el círculo sin memorizar")
+        st.markdown(
+            "1. **¿Por qué el ángulo se duplica ($2\\theta$)?** En el cuadrito físico, la cara $X$ (derecha) y la cara $Y$ (arriba) "
+            "están a **$90^\\circ$** entre sí. Pero en el Círculo de Mohr, esas dos caras representan extremos opuestos de un mismo diámetro, "
+            "es decir, están separadas **$180^\\circ$** ($2 \\times 90^\\circ$). Por eso cualquier giro $\\theta$ en la pieza real equivale a girar **$2\\theta$** en el círculo.\n"
+            "2. **¿Tracción o compresión?** Todo punto a la **derecha** del eje vertical ($\\sigma > 0$) está en **tracción**; todo punto a la **izquierda** ($\\sigma < 0$) está en **compresión**.\n"
+            "3. **Cómo leer a ojo los valores máximos:** una vez trazado el círculo, el borde **más a la derecha** es siempre $\\sigma_1$ (donde $\\tau = 0$), "
+            "el borde **más a la izquierda** es $\\sigma_2$ (donde $\\tau = 0$), y el punto **más alto o más bajo** tiene altura igual al radio $R = \\tau_{\\max,\\text{plano}}$."
+        )
+
+    st.markdown("#### 🧭 3. Paso a paso desde cero")
+    st.markdown(
+        "1. **Lee los signos de tu cuadrito:** flecha que *sale* de la cara $\\to +$; flecha que *entra* $\\to -$. "
+        "En la cara derecha ($+x$), flecha cortante hacia arriba $\\to \\tau_{xy} > 0$ (si apunta abajo, $\\tau_{xy} < 0$).\n"
+        "2. **Dibuja los dos puntos opuestos:** eje horizontal $\\sigma$ (derecha $+$) y eje vertical $\\tau$ (**positivo hacia abajo** en convención Beer/Hibbeler). "
+        "Marca $X = (\\sigma_x, \\tau_{xy})$ y $Y = (\\sigma_y, -\\tau_{xy})$.\n"
+        "3. **Encuentra el centro $C$ y el radio $R$:** $C$ es el punto medio en $\\sigma$, y $R$ se saca por Pitágoras formando un triángulo rectángulo."
+    )
     st.latex(
         r"\sigma_{\text{prom}} = \frac{\sigma_x + \sigma_y}{2}, \qquad "
-        r"X = (\sigma_x,\; \tau_{xy}), \qquad Y = (\sigma_y,\; -\tau_{xy})"
-    )
-
-    st.markdown("#### Paso 3: Calcula el radio $R$, esfuerzos principales y rotación $2\\theta$")
-    st.latex(
-        r"R = \sqrt{\left(\frac{\sigma_x - \sigma_y}{2}\right)^2 + \tau_{xy}^2}, \qquad "
-        r"\sigma_1 = \sigma_{\text{prom}} + R, \qquad \sigma_2 = \sigma_{\text{prom}} - R"
+        r"R = \sqrt{\left(\frac{\sigma_x - \sigma_y}{2}\right)^2 + \tau_{xy}^2}"
     )
     st.latex(
-        r"2\theta_{p1} = \operatorname{atan2}\!\left(2\tau_{xy},\; \sigma_x - \sigma_y\right) "
-        r"\implies \theta_s = \theta_{p1} - 45^\circ"
+        r"\sigma_1 = \sigma_{\text{prom}} + R, \qquad \sigma_2 = \sigma_{\text{prom}} - R, \qquad "
+        r"2\theta_{p1} = \operatorname{atan2}\!\left(2\tau_{xy},\; \sigma_x - \sigma_y\right)"
     )
 
     st.divider()
-    st.markdown("### 📝 Ejemplo resuelto e ilustrado (Beer & Johnston)")
+    st.markdown("### 📝 4. Ejemplo guiado paso a paso (Beer & Johnston)")
     st.info(
-        "**Enunciado:** Un elemento en esfuerzo plano está sometido a $\\sigma_x = +50\\text{ MPa}$ (tracción), "
-        "$\\sigma_y = -10\\text{ MPa}$ (compresión) y $\\tau_{xy} = +40\\text{ MPa}$. "
-        "Determina los esfuerzos principales, el plano principal y los esfuerzos al rotar $\\theta = +30^\\circ$ (antihorario)."
+        "**Enunciado:** Un punto de una pieza tiene tracción horizontal $\\sigma_x = +50\\text{ MPa}$, "
+        "compresión vertical $\\sigma_y = -10\\text{ MPa}$ y cortante $\\tau_{xy} = +40\\text{ MPa}$ (hacia arriba en la cara derecha). "
+        "Calcula los esfuerzos principales, el plano principal y los esfuerzos al rotar $\\theta = +30^\\circ$ (antihorario)."
     )
 
-    st.markdown("1. **Centro y puntos de referencia:**")
+    st.markdown("**Paso A · Ubicar el centro y las coordenadas de las caras $X$ e $Y$:**")
     st.latex(
-        r"\sigma_{\text{prom}} = \frac{50 + (-10)}{2} = 20\text{ MPa}, \qquad "
-        r"X = (50,\; 40), \qquad Y = (-10,\; -40)"
-    )
-    st.markdown("2. **Radio $R$ (triángulo clásico 3-4-5) y principales:**")
-    st.latex(
-        r"R = \sqrt{\left(\frac{50 - (-10)}{2}\right)^2 + 40^2} = \sqrt{30^2 + 40^2} = 50\text{ MPa}"
+        r"\sigma_{\text{prom}} = \frac{50 + (-10)}{2} = \frac{40}{2} = 20.0\text{ MPa}"
     )
     st.latex(
-        r"\sigma_1 = 20 + 50 = 70\text{ MPa}, \qquad \sigma_2 = 20 - 50 = -30\text{ MPa}, \qquad "
-        r"\tau_{\max,\text{plano}} = 50\text{ MPa}"
+        r"X = (\sigma_x,\; \tau_{xy}) = (50,\; +40)\text{ MPa}, \qquad "
+        r"Y = (\sigma_y,\; -\tau_{xy}) = (-10,\; -40)\text{ MPa}"
     )
-    st.markdown("3. **Ángulo principal $\\theta_{p1}$ y rotación a $\\theta = 30^\\circ$ ($2\\theta = 60^\\circ$ antihorario):**")
+
+    st.markdown("**Paso B · Calcular los catetos del triángulo y el radio $R$:**")
     st.latex(
-        r"2\theta_{p1} = \operatorname{atan2}(80,\; 60) = 53.13^\circ \implies \theta_{p1} = 26.57^\circ"
+        r"a = \frac{\sigma_x - \sigma_y}{2} = \frac{50 - (-10)}{2} = \frac{60}{2} = 30.0\text{ MPa}, \qquad "
+        r"b = \tau_{xy} = 40.0\text{ MPa}"
     )
     st.latex(
-        r"\sigma_{x'} = 20 + 30\cos(60^\circ) + 40\sin(60^\circ) = 69.64\text{ MPa}, \qquad "
-        r"\tau_{x'y'} = -30\sin(60^\circ) + 40\cos(60^\circ) = -5.98\text{ MPa}"
+        r"R = \sqrt{30^2 + 40^2} = \sqrt{900 + 1600} = \sqrt{2500} = 50.0\text{ MPa}"
+    )
+
+    st.markdown("**Paso C · Leer $\\sigma_1$, $\\sigma_2$ y $\\tau_{\\max,\\text{plano}}$ directamente desde el centro:**")
+    st.latex(
+        r"\sigma_1 = 20 + 50 = +70.0\text{ MPa (tracción)}, \qquad "
+        r"\sigma_2 = 20 - 50 = -30.0\text{ MPa (compresión)}, \qquad "
+        r"\tau_{\max,\text{plano}} = R = 50.0\text{ MPa}"
+    )
+
+    st.markdown("**Paso D · Orientación del plano principal ($\\theta_{p1}$) y del plano rotado $\\theta = +30^\\circ$:**")
+    st.latex(
+        r"2\theta_{p1} = \operatorname{atan2}(2\cdot 40,\; 50 - (-10)) = \operatorname{atan2}(80,\; 60) = 53.13^\circ "
+        r"\implies \theta_{p1} = \frac{53.13^\circ}{2} = +26.57^\circ"
+    )
+    st.markdown(
+        "Al girar la pieza $\\theta = +30^\\circ$, en el círculo giramos **$2\\theta = 60^\\circ$** "
+        "($\\cos 60^\\circ = 0.5000$, $\\sin 60^\\circ = 0.8660$):"
+    )
+    st.latex(
+        r"\sigma_{x'} = 20 + 30(0.5000) + 40(0.8660) = 20 + 15.0 + 34.64 = +69.64\text{ MPa}"
+    )
+    st.latex(
+        r"\sigma_{y'} = 20 - 30(0.5000) - 40(0.8660) = 20 - 15.0 - 34.64 = -29.64\text{ MPa}"
+    )
+    st.latex(
+        r"\tau_{x'y'} = -30(0.8660) + 40(0.5000) = -25.98 + 20.0 = -5.98\text{ MPa}"
     )
 
     res_ej = calcular_mohr_2d(50.0, -10.0, 40.0, theta_deg=30.0, sy=250.0, unidades="MPa")
     col_g1, col_g2 = st.columns([3, 2])
     with col_g1:
         st.plotly_chart(crear_grafico_circulo_mohr(res_ej), width="stretch", theme=None)
+        st.markdown(
+            "**👀 Qué debes mirar en el Círculo de Mohr:**\n"
+            "- La línea que une **X** y **Y** pasa exactamente por el centro **C = (20, 0)**.\n"
+            "- El punto azul **σ₁** (+70 MPa) y el punto rojo **σ₂** (-30 MPa) tocan el eje horizontal ($\\tau = 0$): ahí no hay cortante.\n"
+            "- Como el eje $\\tau$ crece hacia abajo, el punto **X = (50, +40)** aparece en la mitad inferior y al girar $60^\\circ$ antihorario queda casi pegado a $\\sigma_1$ ($\\sigma_{x'}=69.64$ MPa)."
+        )
     with col_g2:
         st.plotly_chart(crear_grafico_elemento_diferencial(res_ej), width="stretch", theme=None)
+        st.markdown(
+            "**👀 Qué debes mirar en el elemento rotado:**\n"
+            "- Las flechas **azules salientes** en $x'$ ($+69.64$ MPa) muestran tracción y las **rojas entrantes** en $y'$ ($-29.64$ MPa) compresión.\n"
+            "- Las flechas **ámbar** de cortante ($\\tau_{x'y'} = -5.98$ MPa) son muy pequeñas porque $30^\\circ$ está muy cerca del ángulo principal $\\theta_{p1} = 26.57^\\circ$."
+        )
 
     st.warning(
-        "**Errores típicos de examen:** (1) Olvidar que un ángulo $\\theta$ en la pieza equivale a **$2\\theta$** en el círculo; "
-        "(2) usar $\\tau_{\\max,\\text{plano}} = R$ para Tresca cuando $\\sigma_1$ y $\\sigma_2$ tienen el mismo signo "
-        "(en ese caso $\\sigma_3 = 0$ domina y $\\tau_{\\max,\\text{abs}} = \\max(|\\sigma_1|, |\\sigma_2|)/2$)."
+        "**⚠️ Errores típicos de principiante:**\n"
+        "- **Confundir $\\theta$ con $2\\theta$:** si en el círculo mides $53.13^\\circ$, en la pieza física solo debes girar la mitad ($26.57^\\circ$).\n"
+        "- **Poner mal el signo de $\\tau_{xy}$:** recuerda mirar únicamente la cara derecha ($+x$): arriba es $+$, abajo es $-$.\n"
+        "- **Olvidar la tercera dimensión $\\sigma_3 = 0$:** si $\\sigma_1 = +40$ MPa y $\\sigma_2 = +10$ MPa (ambos positivos), en 2D el radio parece $(40-10)/2 = 15$ MPa, "
+        "pero en realidad el plano libre tiene $\\sigma_3 = 0$, así que el cortante máximo absoluto vale $(40-0)/2 = 20$ MPa."
     )
     _boton_ir_a_modulo("🎯 Practicar en Mohr 2D", "tut_go_mohr", modulo_mohr, on_navegar)
 
 
 def _tutorial_vigas_ejes(on_navegar: Callable[[str], None], modulo_vigas: str) -> None:
-    """Guía paso a paso con tabla de funciones de singularidad por tipo de carga y ejemplo ilustrado."""
-    st.subheader("📏 Cómo resolver Vigas y Ejes (Ecuaciones de Singularidad)")
+    """Guía profunda desde cero para Vigas, Ejes y Funciones de Singularidad de Macaulay."""
+    st.subheader("📏 Vigas, Ejes y Funciones de Singularidad desde cero")
+
+    st.markdown("#### 💡 1. Intuición física (sin fórmulas)")
     st.markdown(
-        "Las funciones de singularidad de **Macaulay** $\\langle x - a \\rangle^n$ permiten escribir "
-        "$V(x)$ y $M(x)$ en una **sola ecuación válida para toda la viga**, sin dividir por tramos manualmente."
-    )
-    st.latex(
-        r"\langle x - a \rangle^n = \begin{cases} 0 & \text{si } x < a \\ (x - a)^n & \text{si } x \ge a \end{cases}"
+        "- **Momento flector ($M$):** toma una **regla escolar** por los extremos y dóblala hacia abajo como una sonrisa. "
+        "La cara de **arriba se arruga** (se comprime), la cara de **abajo se estira** (se tracciona) y justo a la mitad hay una línea que ni se estira ni se encoge: el **eje neutro**.\n"
+        "- **Fuerza cortante ($V$):** imagina cortar la viga en dos con unas **tijeras** gigantes; $V(x)$ mide qué tan fuerte intenta resbalar hacia arriba o abajo la mitad izquierda respecto a la derecha.\n"
+        "- **Fuerza axial ($N$) y par torsor ($T$):** $N$ es como jalar o empujar una barra de acero a lo largo de su eje; $T$ es como **exprimir una toalla** retorciéndola con ambas manos.\n"
+        "- **¿Por qué usamos Macaulay?** En el método tradicional, si una viga tiene 3 cargas distintas, tendrías que hacer 3 o 4 cortes y escribir 4 pares de ecuaciones distintas. "
+        "**Macaulay** inventa un «interruptor matemático» para escribir **una sola ecuación continua** de $x=0$ a $x=L$."
     )
 
-    st.markdown("#### Paso 1: Reacciones en los apoyos (DCL global)")
-    st.latex(r"\sum F_y = 0, \qquad \sum M_A = 0, \qquad \sum F_x = 0")
-
-    st.markdown("#### Paso 2: Cómo se escribe CADA tipo de carga en $q(x)$, $V(x)$ y $M(x)$")
+    st.markdown("#### 🔤 2. Diccionario de símbolos y unidades")
     st.markdown(
-        "Convención del simulador: fuerzas hacia arriba $+y$, momento aplicado antihorario (CCW) $+M_0$, "
+        "| Símbolo | Significado en palabras simples | Unidades comunes |\n"
+        "|---|---|---|\n"
+        "| $x$ | Distancia medida desde el extremo izquierdo de la viga ($x=0$) hasta el corte. | $\\text{m}$, $\\text{ft}$ |\n"
+        "| $a,\\;b$ | Posición donde empieza ($a$) o termina ($b$) una carga o apoyo. | $\\text{m}$, $\\text{ft}$ |\n"
+        "| $\\langle x - a \\rangle^n$ | **Paréntesis de Macaulay:** vale $0$ si $x < a$ (apagado) y $(x-a)^n$ si $x \\ge a$ (encendido). | $\\text{m}^n$ |\n"
+        "| $P,\\;w$ | Carga puntual concentrada ($P$) y carga repartida por metro ($w$). Negativa ($-$) si apunta hacia abajo. | $\\text{kN}$, $\\text{kN/m}$ (o $\\text{kip},\\text{kip/ft}$) |\n"
+        "| $V(x),\\;M(x)$ | Fuerza cortante interna y momento flector interno en la posición $x$. | $\\text{kN}$, $\\text{kN}\\cdot\\text{m}$ |\n"
+        "| $I,\\;c$ | Momento de inercia (rigidez geométrica al doblado) y distancia del eje neutro a la fibra externa. | $\\text{mm}^4$, $\\text{mm}$ |"
+    )
+
+    with st.container(border=True):
+        st.markdown("#### 🔌 El secreto de Macaulay: el paréntesis $\\langle x - a \\rangle^n$ es un INTERRUPTOR")
+        st.latex(
+            r"\langle x - a \rangle^n = \begin{cases} "
+            r"0 & \text{si } x < a \quad\text{(interruptor APAGADO: todavía no pasas por la carga)} \\ "
+            r"(x - a)^n & \text{si } x \ge a \quad\text{(interruptor ENCENDIDO: ya pasaste por } a\text{)}"
+            r"\end{cases}"
+        )
+        st.markdown(
+            "**Mini-demostración práctica:** supón que tienes el término $-20\\langle x - 2 \\rangle^1\\text{ [kN}\\cdot\\text{m]}$ "
+            "(interruptor ubicado en $a = 2\\text{ m}$):\n"
+            "- Si evalúas **antes** del interruptor, por ejemplo en $x = 1\\text{ m}$: como $1 < 2$, el paréntesis queda **APAGADO** $\\implies -20(0) = 0\\text{ kN}\\cdot\\text{m}$ "
+            "*(¡nunca evalúes $(1 - 2) = -1$ dentro de $\\langle\\cdot\\rangle$!)*. \n"
+            "- Si evalúas **después** del interruptor, por ejemplo en $x = 3\\text{ m}$: como $3 \\ge 2$, el paréntesis se **ENCIENDE** como un paréntesis normal $\\implies -20(3 - 2)^1 = -20\\text{ kN}\\cdot\\text{m}$.\n"
+            "- **Regla cuando el exponente es $0$:** cualquier cosa encendida elevada a la cero vale **$1$** ($\\langle x - a \\rangle^0 = 1$ si $x \\ge a$, generando un **salto vertical**)."
+        )
+
+    st.markdown("#### 🧭 3. Paso a paso desde cero (la receta infalible)")
+    st.markdown(
+        "1. **Dibuja el DCL completo y halla las reacciones en los apoyos** usando $\\sum F_y = 0$, $\\sum M_A = 0$, $\\sum F_x = 0$ y $\\sum T_x = 0$.\n"
+        "2. **Recorre la viga de izquierda ($x=0$) a derecha ($x=L$):** cada fuerza, reacción o momento que encuentres agrega un término en Macaulay.\n"
+        "3. **Verifica la dirección:** hacia arriba $+y$, hacia abajo $-y$, momento concentrado antihorario $+M_0$ (salta $-M_0$ en $M$).\n"
+        "4. **Evalúa $V(x)$ y $M(x)$ en puntos clave** (apoyos, donde empiezan/terminan cargas y donde $V(x)=0$) y calcula $\\sigma, \\tau$ en la sección."
+    )
+
+    st.markdown("#### 📦 4. Cómo funciona CADA tipo de carga (intuición + ecuaciones + mini-ejemplo)")
+    st.markdown(
+        "Convención usada por el simulador: fuerzas hacia arriba $+y$, momento aplicado antihorario (CCW) $+M_0$, "
         "$V(x) = \\int q(x)\\,dx$ y $M(x) = \\int V(x)\\,dx$:"
     )
 
-    with st.expander("1️⃣ Carga puntual hacia abajo: P en x = a (ej. P = 20 kN en a = 2 m)", expanded=True):
+    with st.expander("1️⃣ Carga puntual: P hacia abajo en x = a (ej. P = 20 kN en a = 2 m)", expanded=True):
+        st.markdown(
+            "**Intuición:** hasta llegar a $x = 2\\text{ m}$ la viga ni se entera de esa carga. Justo al cruzar $x = 2\\text{ m}$, "
+            "el cortante **cae de golpe** $-20\\text{ kN}$ (escalón $\\langle x-2 \\rangle^0$) y a partir de ahí el momento empieza a doblarse en línea recta (rampa $\\langle x-2 \\rangle^1$)."
+        )
         st.latex(
             r"q(x) = -P\langle x - a \rangle^{-1} \;\implies\; "
-            r"V(x) = -P\langle x - a \rangle^{0} \;\implies\; "
-            r"M(x) = -P\langle x - a \rangle^{1}"
+            r"V_P(x) = -P\langle x - a \rangle^{0} \;\implies\; "
+            r"M_P(x) = -P\langle x - a \rangle^{1}"
         )
-        st.caption("Ejemplo: V_carga(x) = -20⟨x - 2⟩⁰ kN (salto vertical hacia abajo en x = 2 m) y M_carga(x) = -20⟨x - 2⟩¹ kN·m.")
+        st.markdown(
+            "**Mini-ejemplo ($P = 20\\text{ kN}$ hacia abajo en $a = 2\\text{ m}$):** "
+            "en $x = 1\\text{ m}$ ($1 < 2$, apagado) $\\to V_P = 0,\\; M_P = 0$. "
+            "En $x = 3\\text{ m}$ ($3 \\ge 2$, encendido) $\\to V_P = -20(1) = -20\\text{ kN}$ y $M_P = -20(3-2)^1 = -20\\text{ kN}\\cdot\\text{m}$."
+        )
 
-    with st.expander("2️⃣ Momento concentrado: M₀ aplicado en x = a (ej. M₀ = +12 kN·m antihorario en a = 1.5 m)", expanded=True):
+    with st.expander("2️⃣ Momento concentrado: M₀ aplicado en x = a (ej. M₀ = +12 kN·m CCW en a = 1.5 m)", expanded=True):
+        st.markdown(
+            "**Intuición:** imagina soldar una palanca a la viga en $x = 1.5\\text{ m}$ y darle un tirón de giro puro sin empujar arriba ni abajo. "
+            "Como no hay fuerza vertical neta, **$V(x)$ NO cambia nada**, pero $M(x)$ sufre un **salto vertical instantáneo** en $x = 1.5\\text{ m}$."
+        )
         st.latex(
             r"q(x) = -M_0\langle x - a \rangle^{-2} \;\implies\; "
-            r"V(x) = 0 \text{ (no altera cortante)} \;\implies\; "
-            r"M(x) = -M_0\langle x - a \rangle^{0}"
+            r"V_{M_0}(x) = 0 \;\implies\; "
+            r"M_{M_0}(x) = -M_0\langle x - a \rangle^{0}"
         )
-        st.caption("Ejemplo: un momento CCW de +12 kN·m en x = 1.5 m genera un salto de -12⟨x - 1.5⟩⁰ kN·m en M(x). Si es horario (-12), el salto es +12⟨x - 1.5⟩⁰.")
+        st.markdown(
+            "**Mini-ejemplo ($M_0 = +12\\text{ kN}\\cdot\\text{m}$ antihorario en $a = 1.5\\text{ m}$):** "
+            "en $x = 1.0\\text{ m}$ (apagado) $\\to M_{M_0} = 0$. "
+            "En $x = 2.5\\text{ m}$ (encendido) $\\to V_{M_0} = 0$ y $M_{M_0} = -12\\langle 2.5 - 1.5 \\rangle^0 = -12\\text{ kN}\\cdot\\text{m}$."
+        )
 
-    with st.expander("3️⃣ Carga distribuida uniforme: w entre x = a y x = b (ej. w = 5 kN/m hacia abajo de 2 m a 4 m)", expanded=True):
+    with st.expander("3️⃣ Carga distribuida uniforme: w de x = a hasta x = b (ej. w = 5 kN/m de 2 m a 4 m)", expanded=True):
+        st.markdown(
+            "**Intuición:** como el paréntesis $\\langle x - a \\rangle$ nunca se apaga solo una vez que pasa de $a$, si pones solo $-w\\langle x-2 \\rangle^0$ "
+            "la lluvia de fuerza seguiría hasta el infinito. Para detener la carga en $x = 4\\text{ m}$, **enciendes en $b=4\\text{ m}$ una carga igual pero hacia arriba ($+w\\langle x-4 \\rangle^0$)** que cancela exactamente a la primera de $4\\text{ m}$ en adelante."
+        )
         st.latex(
             r"q(x) = -w\bigl(\langle x - a \rangle^{0} - \langle x - b \rangle^{0}\bigr) \;\implies\; "
-            r"V(x) = -w\bigl(\langle x - a \rangle^{1} - \langle x - b \rangle^{1}\bigr) \;\implies\; "
-            r"M(x) = -\frac{w}{2}\bigl(\langle x - a \rangle^{2} - \langle x - b \rangle^{2}\bigr)"
+            r"V_w(x) = -w\bigl(\langle x - a \rangle^{1} - \langle x - b \rangle^{1}\bigr) \;\implies\; "
+            r"M_w(x) = -\frac{w}{2}\bigl(\langle x - a \rangle^{2} - \langle x - b \rangle^{2}\bigr)"
         )
-        st.caption("Nota clave: si la carga termina en x = b (antes del extremo de la viga), DEBES restar el término de cierre en b para cancelar el efecto después de b.")
-
-    with st.expander("4️⃣ Carga triangular / rampa creciente: de 0 en a hasta w₀ hacia abajo en b (ej. 0 a 12 kN/m de 1 m a 4 m)", expanded=True):
         st.markdown(
-            "Pendiente $m = \\frac{-w_0}{b - a} = \\frac{-12}{3} = -4\\text{ kN/m}^2$. Para apagar la rampa en $b$, "
-            "restas la rampa desde $b$ y compensas el escalón $w_0$ que ya alcanzó:"
+            "**Mini-ejemplo ($w = 5\\text{ kN/m}$ de $a=2\\text{ m}$ a $b=4\\text{ m}$, resultante total $= 5\\times 2 = 10\\text{ kN}$):**\n"
+            "- En $x = 1\\text{ m}$ (ambos apagados): $V_w = 0,\\; M_w = 0$.\n"
+            "- En $x = 3\\text{ m}$ (solo $a=2$ encendido): $V_w = -5(3-2) = -5\\text{ kN}$, $M_w = -2.5(3-2)^2 = -2.5\\text{ kN}\\cdot\\text{m}$.\n"
+            "- En $x = 5\\text{ m}$ (ambos encendidos): $V_w = -5[(5-2) - (5-4)] = -5(3-1) = -10\\text{ kN}$ *(constante = carga total!)* y "
+            "$M_w = -2.5[(5-2)^2 - (5-4)^2] = -2.5(9-1) = -20\\text{ kN}\\cdot\\text{m}$ *(igual a $-10\\text{ kN} \\times 2\\text{ m}$ desde su centroide en $x=3$)*."
+        )
+
+    with st.expander("4️⃣ Carga triangular / rampa creciente: 0 en a hasta w₀ hacia abajo en b (ej. 0 a 12 kN/m de 1 m a 4 m)", expanded=True):
+        st.markdown(
+            "**Intuición:** la fuerza crece linealmente con pendiente $m = \\frac{-w_0}{b-a} = \\frac{-12}{3} = -4\\text{ kN/m}^2$. "
+            "Al llegar a $b = 4\\text{ m}$, para apagar la rampa tienes que hacer **dos cosas**: "
+            "restar otra rampa igual desde $b$ (para que deje de inclinarse) y sumar el escalón $+w_0\\langle x-b \\rangle^0$ (para bajar la altura de $12\\text{ kN/m}$ de golpe a cero). "
+            "Al integrar dos veces, $V(x)$ resulta una **parábola (grado 2)** y $M(x)$ una **cúbica (grado 3)**."
         )
         st.latex(
             r"q(x) = m\langle x - a \rangle^{1} - m\langle x - b \rangle^{1} + w_0\langle x - b \rangle^{0}"
         )
         st.latex(
-            r"V(x) = \frac{m}{2}\langle x - a \rangle^{2} - \frac{m}{2}\langle x - b \rangle^{2} + w_0\langle x - b \rangle^{1}"
+            r"V_{\text{tri}}(x) = \frac{m}{2}\langle x - a \rangle^{2} - \frac{m}{2}\langle x - b \rangle^{2} + w_0\langle x - b \rangle^{1}, \qquad "
+            r"M_{\text{tri}}(x) = \frac{m}{6}\langle x - a \rangle^{3} - \frac{m}{6}\langle x - b \rangle^{3} + \frac{w_0}{2}\langle x - b \rangle^{2}"
         )
-        st.latex(
-            r"M(x) = \frac{m}{6}\langle x - a \rangle^{3} - \frac{m}{6}\langle x - b \rangle^{3} + \frac{w_0}{2}\langle x - b \rangle^{2}"
+        st.markdown(
+            "**Mini-ejemplo ($a=1\\text{ m}, b=4\\text{ m}, w_0=12\\text{ kN/m}, m=-4$):** "
+            "en $x = 0.5\\text{ m}$ (apagado) $\\to V_{\\text{tri}} = 0$. "
+            "En $x = 3\\text{ m}$ (solo $a=1$ encendido) $\\to V_{\\text{tri}} = \\frac{-4}{2}(3-1)^2 = -8.0\\text{ kN}$ y "
+            "$M_{\\text{tri}} = \\frac{-4}{6}(3-1)^3 = -5.33\\text{ kN}\\cdot\\text{m}$."
         )
-        st.caption("Aquí V(x) es parabólica (grado 2) y M(x) es cúbica (grado 3) entre a y b.")
 
-    with st.expander("5️⃣ Cargas de Eje: Axial N(x) y Par Torsor T(x)", expanded=False):
-        st.latex(
-            r"\sigma_{\text{axial}} = \frac{N(x)}{A}, \qquad \tau_{\text{torsión}} = \frac{T(x)\,r}{J}"
+    with st.expander("5️⃣ Carga axial N(x) (estirar o empujar a lo largo del eje)", expanded=False):
+        st.markdown(
+            "**Intuición:** en lugar de doblar la barra, una fuerza horizontal $F_x$ la estira o aplasta uniformemente en toda su área transversal $A$."
+        )
+        st.latex(r"\sigma_{\text{axial}}(x) = \frac{N(x)}{A}")
+        st.markdown(
+            "**Mini-ejemplo:** barra de área $A = 1000\\text{ mm}^2$ empotrada en $x=0$ con fuerza axial $+30\\text{ kN}$ en el extremo $x=2\\text{ m}$: "
+            "en cualquier punto $0 < x < 2$, $N(x) = +30\\text{ kN} = 30\\,000\\text{ N} \\implies \\sigma = \\frac{30\\,000}{1000} = +30.0\\text{ MPa}$ (tracción uniforme)."
+        )
+
+    with st.expander("6️⃣ Par torsor T(x) (torcer un eje o flecha de transmisión)", expanded=False):
+        st.markdown(
+            "**Intuición:** es el esfuerzo de una llave apretando un perno o una polea girando un eje. "
+            "En el centro del eje ($r=0$) el cortante es $0$, y en la superficie exterior ($r = d/2$) alcanza su máximo."
+        )
+        st.latex(r"\tau_{\text{torsión}}(x) = \frac{T(x)\,r}{J}, \qquad J = \frac{\pi d^4}{32}\text{ (eje circular macizo)}")
+        st.markdown(
+            "**Mini-ejemplo:** eje macizo de diámetro $d = 50\\text{ mm}$ ($r = 25\\text{ mm}$, $J = \\frac{\\pi(50)^4}{32} = 613\\,592\\text{ mm}^4$) "
+            "con un torque $T = 1.5\\text{ kN}\\cdot\\text{m} = 1.5\\times 10^6\\text{ N}\\cdot\\text{mm}$ aplicado en $a = 1.5\\text{ m}$: "
+            "antes del torque donde $T(x)=1.5\\text{ kN}\\cdot\\text{m}$ se tiene $\\tau = \\frac{1.5\\times 10^6 \\times 25}{613\\,592} = 61.12\\text{ MPa}$; "
+            "después de cerrarse el torque, $T(x)=0 \\implies \\tau = 0$."
         )
 
     st.divider()
-    st.markdown("### 📝 Ejemplo completo resuelto e ilustrado (Viga mixta)")
+    st.markdown("### 📝 5. Ejemplo completo resuelto punto por punto (Viga mixta)")
     st.info(
-        "**Enunciado:** Viga simplemente apoyada de $L = 4\\text{ m}$ (pasador en $x=0$, rodillo en $x=4\\text{ m}$), "
+        "**Enunciado:** Viga simplemente apoyada de $L = 4\\text{ m}$ (pasador en $A: x=0$, rodillo en $B: x=4\\text{ m}$), "
         "sección rectangular $b = 100\\text{ mm}, h = 200\\text{ mm}$. Soporta una carga puntual $P = 20\\text{ kN}$ hacia abajo en $x = 2\\text{ m}$ "
         "y una carga distribuida uniforme $w = 6\\text{ kN/m}$ hacia abajo de $x = 2\\text{ m}$ a $x = 4\\text{ m}$."
     )
-    st.markdown("1. **Reacciones por equilibrio:**")
-    st.latex(
-        r"\sum M_A = 0:\; R_B(4) - 20(2) - (6\cdot 2)(3) = 0 \implies R_B = 19.0\text{ kN}, \qquad "
-        r"R_A = 20 + 12 - 19 = 13.0\text{ kN}"
+
+    st.markdown("**1. Reacciones en los apoyos (paso a paso):**")
+    st.markdown(
+        "La carga distribuida de $6\\text{ kN/m}$ sobre un tramo de $2\\text{ m}$ equivale a una fuerza total de $6 \\times 2 = 12\\text{ kN}$ "
+        "concentrada en su punto medio ($x = 3\\text{ m}$). Tomando momentos respecto a $A$ ($x = 0$):"
     )
-    st.markdown("2. **Ecuaciones de singularidad completas ($0 \\le x \\le 4\\text{ m}$):**")
+    st.latex(
+        r"\sum M_A = 0:\; R_B(4) - 20(2) - 12(3) = 0 \implies 4R_B = 40 + 36 = 76 \implies R_B = 19.0\text{ kN}"
+    )
+    st.latex(
+        r"\sum F_y = 0:\; R_A + 19.0 - 20 - 12 = 0 \implies R_A = 32 - 19 = 13.0\text{ kN}"
+    )
+
+    st.markdown("**2. Ecuaciones completas de singularidad ($0 \\le x \\le 4\\text{ m}$):**")
     st.latex(
         r"V(x) = 13\langle x \rangle^{0} - 20\langle x - 2 \rangle^{0} - 6\langle x - 2 \rangle^{1} + 19\langle x - 4 \rangle^{0}\;\text{ [kN]}"
     )
     st.latex(
         r"M(x) = 13\langle x \rangle^{1} - 20\langle x - 2 \rangle^{1} - 3\langle x - 2 \rangle^{2}\;\text{ [kN}\cdot\text{m]}"
     )
-    st.markdown("3. **Esfuerzo máximo en el punto crítico ($x = 2\\text{ m}$, $M_{\\max} = 26\\text{ kN}\\cdot\\text{m}$, $y = \\pm 100\\text{ mm}$):**")
+    st.caption("Nota: la carga distribuida termina justo en x = 4 m (el extremo), por eso el término de cierre en x = 4 queda fuera del dominio interno x < 4.")
+
+    st.markdown("**3. Construcción punto por punto (tabla de interruptores):**")
+    st.markdown(
+        "| Posición $x$ | Términos encendidos | Cálculo de $V(x)$ [kN] | Cálculo de $M(x)$ [kN·m] |\n"
+        "|---|---|---|---|\n"
+        "| $x = 0^+$ m | Solo $\\langle x \\rangle$ | $13(1) = +13.0$ | $13(0) = 0.0$ |\n"
+        "| $x = 1$ m | Solo $\\langle x \\rangle$ | $13(1) = +13.0$ | $13(1) = +13.0$ |\n"
+        "| $x = 2^-$ m (justo antes de $P$) | Solo $\\langle x \\rangle$ | $13(1) = +13.0$ | $13(2) = +26.0$ |\n"
+        "| $x = 2^+$ m (justo después de $P$) | $\\langle x \\rangle$ y $\\langle x-2 \\rangle$ | $13 - 20(1) - 6(0) = -7.0$ | $13(2) - 20(0) - 3(0)^2 = +26.0$ |\n"
+        "| $x = 3$ m (en la mitad de $w$) | $\\langle x \\rangle$ y $\\langle x-2 \\rangle$ | $13 - 20 - 6(3-2) = -13.0$ | $13(3) - 20(1) - 3(1)^2 = 39 - 20 - 3 = +16.0$ |\n"
+        "| $x = 4^-$ m (justo antes de $B$) | $\\langle x \\rangle$ y $\\langle x-2 \\rangle$ | $13 - 20 - 6(4-2) = -19.0$ | $13(4) - 20(2) - 3(2)^2 = 52 - 40 - 12 = 0.0$ |"
+    )
+
+    st.markdown("**4. Esfuerzo normal máximo en la sección crítica ($x = 2\\text{ m}$, $M_{\\max} = +26.0\\text{ kN}\\cdot\\text{m}$):**")
     st.latex(
-        r"I = \frac{bh^3}{12} = \frac{100(200)^3}{12} = 66.67\times 10^6\text{ mm}^4 \implies "
-        r"|\sigma_{\max}| = \frac{M_{\max}\,c}{I} = \frac{26\times 10^6 \cdot 100}{66.67\times 10^6} = 39.0\text{ MPa}"
+        r"I = \frac{b h^3}{12} = \frac{100 \times (200)^3}{12} = \frac{800\times 10^6}{12} = 66.67\times 10^6\text{ mm}^4, \qquad c = \frac{h}{2} = 100\text{ mm}"
+    )
+    st.latex(
+        r"M_{\max} = 26.0\text{ kN}\cdot\text{m} = 26.0\times 10^6\text{ N}\cdot\text{mm} \implies "
+        r"\sigma_{\text{sup}} = -\frac{M_{\max}\,c}{I} = -\frac{26.0\times 10^6 \times 100}{66.67\times 10^6} = -39.0\text{ MPa}"
     )
 
     apoyos_ej = [{"tipo": "pasador", "x": 0.0}, {"tipo": "rodillo", "x": 4.0}]
@@ -228,59 +403,105 @@ def _tutorial_vigas_ejes(on_navegar: Callable[[str], None], modulo_vigas: str) -
         width="stretch",
         theme=None,
     )
+    st.markdown(
+        "**👀 Qué debes mirar en el Diagrama de Cuerpo Libre (DCL):**\n"
+        "- Las flechas **rojas** muestran lo que tú aplicas sobre la viga ($P = -20$ kN y la zona sombreada $w = -6$ kN/m).\n"
+        "- Las flechas **verdes** inferiores son las reacciones calculadas en los apoyos ($+13$ kN y $+19$ kN) que la sostienen en equilibrio.\n"
+        "- La línea punteada vertical roja marca $x_{\\text{crit}} = 2.000$ m, el sitio más peligroso de toda la viga."
+    )
+
     st.plotly_chart(crear_grafico_diagramas_v_m(res_viga), width="stretch", theme=None)
+    st.markdown(
+        "**👀 Qué debes mirar en los diagramas $V(x)$ y $M(x)$:**\n"
+        "- En el gráfico superior $V(x)$, observa cómo de $0$ a $2$ m es **plano horizontal** ($+13$ kN), **salta verticalmente** $-20$ kN en $x=2$ m hasta $-7$ kN, y luego **baja en línea recta** con pendiente $-6$ kN/m hasta $-19$ kN.\n"
+        "- En el gráfico inferior $M(x)$, observa el **pico máximo** de $+26.0\\text{ kN}\\cdot\\text{m}$ justo donde $V(x)$ cruza por cero en $x=2$ m.\n"
+        "- De $2$ a $4$ m, como $V(x)$ es una recta inclinada, $M(x)$ es una **parábola curva** que regresa exactamente a $0$ en el rodillo $B$."
+    )
 
     st.warning(
-        "**Errores típicos de examen:** (1) No cerrar una carga distribuida que termina en $x_2$ restando el término "
-        "$-w\\langle x - x_2 \\rangle^0$; (2) asumir que el punto crítico siempre está en $M_{\\max}$ e ignorar vigas cortas o perfiles I donde domina el cortante en el alma."
+        "**⚠️ Errores típicos de principiante:**\n"
+        "- **Evaluar paréntesis cuando están apagados ($x < a$):** si $x = 1$ y el término es $\\langle x - 2 \\rangle^1$, nunca escribas $(-1)^1$; vale exactamente $0$.\n"
+        "- **Olvidar apagar una carga distribuida en $b$:** si termina antes de $L$, recuerda siempre restar el término de cierre con signo contrario en $\\langle x - b \\rangle$.\n"
+        "- **Mezclar unidades al calcular $\\sigma$:** $M$ viene en $\\text{kN}\\cdot\\text{m}$, mientras $c$ e $I$ están en $\\text{mm}$. Multiplica $M$ por $10^6$ para pasarlo a $\\text{N}\\cdot\\text{mm}$ y obtener $\\text{N/mm}^2 = \\text{MPa}$."
     )
     _boton_ir_a_modulo("🎯 Practicar en Vigas y Ejes", "tut_go_vigas", modulo_vigas, on_navegar)
 
 
 def _tutorial_cilindros_esferas(on_navegar: Callable[[str], None], modulo_cil: str) -> None:
-    """Guía paso a paso con ejemplo ilustrado para recipientes a presión."""
-    st.subheader("🛢️ Cómo resolver Cilindros y Esferas a Presión")
+    """Guía desde cero para recipientes a presión (cilindros y esferas)."""
+    st.subheader("🛢️ Cilindros y Esferas a Presión desde cero")
+
+    st.markdown("#### 💡 1. Intuición física (sin fórmulas)")
     st.markdown(
-        "Antes de aplicar fórmulas, siempre debes comprobar la relación de esbeltez entre el radio interno $r_i$ y el espesor $t = r_o - r_i$."
+        "- **Esfuerzo circunferencial o «de aro» ($\\sigma_\\theta$):** piensa en un **barril de madera** amarrado con aros metálicos o en una **salchicha** cocinándose: "
+        "cuando la presión interna aumenta, la pared intenta abrirse **a lo largo** como una costura lateral. Ese estirón circular que aguantan los aros es $\\sigma_\\theta$ y es **el doble de grande** que el longitudinal en un cilindro.\n"
+        "- **Esfuerzo longitudinal ($\\sigma_z$):** si el tanque tiene tapas cerradas, la presión empuja las tapas hacia afuera tratando de partir el cilindro por la mitad transversalmente.\n"
+        "- **Esfuerzo radial ($\\sigma_r$):** imagina una pared de goma presionada desde adentro con agua a alta presión. La cara interna siente todo el aplastamiento ($\\sigma_r = -p_i$), "
+        "mientras que la cara exterior al aire libre siente $0$.\n"
+        "- **¿Por qué $r_i/t < 10$ exige Ecuaciones de Lamé?** En una lata de refresco (pared muy delgada, $r_i/t \\gg 10$), el esfuerzo es prácticamente igual por dentro que por fuera y $\\sigma_r$ es despreciable frente a $\\sigma_\\theta$. "
+        "En un cañón o cilindro hidráulico grueso ($r_i/t < 10$), el material cercano al agujero interior se estira mucho más que el exterior, y ahí la fórmula simple falla."
     )
 
-    st.markdown("#### Paso 1: Clasifica el recipiente ($r_i / t$)")
-    st.latex(
-        r"\frac{r_i}{t} \ge 10 \implies \text{Pared Delgada}, \qquad "
-        r"\frac{r_i}{t} < 10 \implies \text{Pared Gruesa (Ecuaciones de Lamé)}"
+    st.markdown("#### 🔤 2. Diccionario de símbolos y unidades")
+    st.markdown(
+        "| Símbolo | Significado en palabras simples | Unidades comunes |\n"
+        "|---|---|---|\n"
+        "| $r_i,\\;r_o$ | Radio interno (hueco) y radio externo de la pared del recipiente. | $\\text{mm}$, $\\text{in}$, $\\text{m}$ |\n"
+        "| $t$ | Espesor de la pared ($t = r_o - r_i$). | $\\text{mm}$, $\\text{in}$ |\n"
+        "| $p_i,\\;p_o$ | Presión del fluido adentro ($p_i$) y presión exterior ($p_o$, usualmente $0$ manométrica). | $\\text{MPa}$, $\\text{ksi}$, $\\text{bar}$ |\n"
+        "| $\\sigma_\\theta,\\;\\sigma_z,\\;\\sigma_r$ | Esfuerzos principales en el cilindro: circunferencial (aro), axial (largo) y radial (aplastamiento). | $\\text{MPa}$, $\\text{ksi}$ |"
     )
 
-    st.markdown("#### Paso 2A: Pared Delgada ($r_i / t \\ge 10$)")
-    st.latex(
-        r"\text{Cilindro: }\;\sigma_\theta = \frac{(p_i - p_o)\,r_i}{t},\quad "
-        r"\sigma_z = \frac{(p_i - p_o)\,r_i}{2t},\quad \sigma_r \approx 0"
+    st.markdown("#### 🧭 3. Paso a paso desde cero")
+    st.markdown(
+        "1. **Calcula el espesor $t = r_o - r_i$ y la relación de esbeltez $r_i / t$** (siempre usa **radios**, no diámetros).\n"
+        "2. **Elige la teoría correcta:** si $r_i / t \\ge 10$ usa **Pared Delgada**; si $r_i / t < 10$ usa **Lamé (Pared Gruesa)**.\n"
+        "3. **Evalúa las fórmulas** y recuerda que en pared interna el esfuerzo radial vale $\\sigma_r = -p_i$ (compresión)."
     )
     st.latex(
-        r"\text{Esfera: }\;\sigma_\theta = \sigma_\phi = \frac{(p_i - p_o)\,r_i}{2t},\quad \sigma_r \approx 0"
+        r"\text{Pared Delgada }\left(\frac{r_i}{t} \ge 10\right):\quad "
+        r"\sigma_\theta = \frac{(p_i - p_o)r_i}{t},\quad "
+        r"\sigma_z = \frac{(p_i - p_o)r_i}{2t}\text{ (cilindro)},\quad "
+        r"\sigma_{\text{esfera}} = \frac{(p_i - p_o)r_i}{2t}"
     )
-
-    st.markdown("#### Paso 2B: Pared Gruesa — Ecuaciones de Lamé ($r_i / t < 10$)")
     st.latex(
-        r"C_1 = \frac{p_i r_i^2 - p_o r_o^2}{r_o^2 - r_i^2}, \qquad "
-        r"C_2 = \frac{(p_i - p_o)\,r_i^2 r_o^2}{r_o^2 - r_i^2}, \qquad "
+        r"\text{Lamé }\left(\frac{r_i}{t} < 10\right):\quad "
+        r"C_1 = \frac{p_i r_i^2 - p_o r_o^2}{r_o^2 - r_i^2}, \quad "
+        r"C_2 = \frac{(p_i - p_o)r_i^2 r_o^2}{r_o^2 - r_i^2}, \quad "
         r"\sigma_\theta(r) = C_1 + \frac{C_2}{r^2}, \quad \sigma_r(r) = C_1 - \frac{C_2}{r^2}"
     )
 
     st.divider()
-    st.markdown("### 📝 Ejemplo resuelto e ilustrado (Cilindro de pared gruesa — Lamé)")
+    st.markdown("### 📝 4. Ejemplo guiado paso a paso (Cilindro hidráulico — Lamé)")
     st.info(
-        "**Enunciado:** Un cilindro hidráulico con tapas cerradas tiene $r_i = 4\\text{ in}$, $r_o = 6\\text{ in}$ "
-        "y soporta una presión interna $p_i = 10\\text{ ksi}$ ($p_o = 0$). Calcula los esfuerzos máximos en la pared interna."
+        "**Enunciado:** Un cilindro hidráulico con tapas cerradas tiene radio interno $r_i = 4\\text{ in}$, radio externo $r_o = 6\\text{ in}$ "
+        "y soporta presión interna $p_i = 10\\text{ ksi}$ ($p_o = 0$). Calcula los esfuerzos en la pared interna ($r=4\\text{ in}$) y en la externa ($r=6\\text{ in}$)."
     )
-    st.markdown("1. **Clasificación:** $t = 6 - 4 = 2\\text{ in} \\implies \\frac{r_i}{t} = \\frac{4}{2} = 2.0 < 10 \\implies$ **Pared Gruesa (Lamé)**.")
-    st.markdown("2. **Constantes de Lamé y esfuerzos en $r = r_i = 4\\text{ in}$:**")
+    st.markdown("**Paso A · Clasificar el recipiente:**")
     st.latex(
-        r"C_1 = \frac{10(4^2) - 0}{6^2 - 4^2} = \frac{160}{20} = 8.0\text{ ksi}, \qquad "
-        r"C_2 = \frac{10(4^2)(6^2)}{20} = 288.0\text{ ksi}\cdot\text{in}^2"
+        r"t = r_o - r_i = 6 - 4 = 2.0\text{ in} \implies \frac{r_i}{t} = \frac{4}{2} = 2.0 < 10 \implies \textbf{Pared Gruesa (Lamé)}"
+    )
+    st.markdown("**Paso B · Calcular $r_i^2$, $r_o^2$ y las constantes $C_1, C_2$:**")
+    st.latex(
+        r"r_i^2 = 4^2 = 16\text{ in}^2, \qquad r_o^2 = 6^2 = 36\text{ in}^2, \qquad r_o^2 - r_i^2 = 36 - 16 = 20\text{ in}^2"
     )
     st.latex(
-        r"\sigma_\theta(4) = 8 + \frac{288}{16} = +26.0\text{ ksi}, \qquad "
-        r"\sigma_r(4) = 8 - \frac{288}{16} = -10.0\text{ ksi}, \qquad \sigma_z = 8.0\text{ ksi}"
+        r"C_1 = \frac{10(16) - 0(36)}{20} = \frac{160}{20} = +8.0\text{ ksi}, \qquad "
+        r"C_2 = \frac{(10 - 0)(16)(36)}{20} = \frac{5760}{20} = 288.0\text{ ksi}\cdot\text{in}^2"
+    )
+    st.markdown("**Paso C · Evaluar en la pared interna ($r = 4\\text{ in}$, $r^2 = 16$):**")
+    st.latex(
+        r"\sigma_\theta(4) = 8.0 + \frac{288}{16} = 8.0 + 18.0 = +26.0\text{ ksi (tracción)}, \qquad "
+        r"\sigma_r(4) = 8.0 - \frac{288}{16} = 8.0 - 18.0 = -10.0\text{ ksi (igual a }-p_i\text{!)}"
+    )
+    st.latex(
+        r"\sigma_z = C_1 = +8.0\text{ ksi (por las tapas cerradas)} \implies "
+        r"\sigma_{\text{Tresca}} = \sigma_\theta - \sigma_r = 26.0 - (-10.0) = 36.0\text{ ksi}"
+    )
+    st.markdown("**Paso D · Comparar en la pared externa ($r = 6\\text{ in}$, $r^2 = 36$):**")
+    st.latex(
+        r"\sigma_\theta(6) = 8.0 + \frac{288}{36} = 8.0 + 8.0 = +16.0\text{ ksi}, \qquad "
+        r"\sigma_r(6) = 8.0 - \frac{288}{36} = 0.0\text{ ksi}"
     )
 
     res_cil = calcular_cilindro_presion(
@@ -293,55 +514,108 @@ def _tutorial_cilindros_esferas(on_navegar: Callable[[str], None], modulo_cil: s
         sy=60.0,
     )
     st.plotly_chart(crear_grafico_distribucion_cilindro(res_cil), width="stretch", theme=None)
+    st.markdown(
+        "**👀 Qué debes mirar en el gráfico radial:**\n"
+        "- El eje horizontal va desde $r_i = 4\\text{ in}$ (izquierda, pared interior) hasta $r_o = 6\\text{ in}$ (derecha, pared exterior).\n"
+        "- La curva superior **$\\sigma_\\theta$** cae desde **+26 ksi** hasta **+16 ksi**: eso demuestra por qué el punto más crítico por presión interna está en la cara interior.\n"
+        "- La curva **$\\sigma_r$** siempre es negativa (compresión) y va desde **$-p_i = -10$ ksi** adentro hasta **$-p_o = 0$ ksi** afuera."
+    )
 
     st.warning(
-        "**Errores típicos de examen:** (1) Usar diámetro en vez de radio en $\\sigma_\\theta = p r / t$; "
-        "(2) olvidar $\\sigma_r = -p_i$ en la pared interna cuando se evalúa Tresca o Von Mises en 3D."
+        "**⚠️ Errores típicos de principiante:**\n"
+        "- **Usar el diámetro $d$ en vez del radio $r$:** la fórmula es $\\sigma_\\theta = \\frac{p r}{t} = \\frac{p d}{2t}$. Usar $d$ sin dividir entre $2$ duplica la respuesta erróneamente.\n"
+        "- **Ignorar $\\sigma_r = -p_i$ al calcular la falla:** en la pared interna $\\sigma_1 = +26$ y $\\sigma_3 = -10$ tienen signos opuestos, así que el cortante máximo crece a $(26 - (-10))/2 = 18$ ksi."
     )
     _boton_ir_a_modulo("🎯 Practicar en Cilindros y Esferas", "tut_go_cil", modulo_cil, on_navegar)
 
 
 def _tutorial_combinados_3d(on_navegar: Callable[[str], None], modulo_3d: str) -> None:
-    """Guía paso a paso con ejemplo ilustrado para postes acodados y ménsulas en 3D."""
-    st.subheader("🧊 Cómo resolver Esfuerzos Combinados en 3D (Postes y Ménsulas)")
+    """Guía desde cero para postes acodados y ménsulas en 3D (Beer & Johnston P8.73)."""
+    st.subheader("🧊 Esfuerzos Combinados en 3D desde cero")
+
+    st.markdown("#### 💡 1. Intuición física (sin fórmulas)")
     st.markdown(
-        "Ideal para ejercicios espaciales tipo **Beer & Johnston Cap. 8** (postes en L o ejes con cargas inclinadas en $(x,y,z)$)."
+        "- Imagina empujar el extremo de un **letrero en forma de L** o apretar una **llave de tubo**: aunque solo apliques **una fuerza** en la punta, "
+        "la base siente varios efectos al mismo tiempo: intenta **aplastarse o estirarse** ($F_a$), **doblarse** hacia adelante o hacia los lados ($M_1, M_2$), "
+        "**retorcerse** sobre su propio eje ($T$) y **cortarse lateralmente** ($V_1, V_2$).\n"
+        "- Para resolver cualquier pieza espacial sin adivinar signos a ciegas, hacemos un **corte imaginario** en el plano que queremos revisar "
+        "y trasladamos todas las fuerzas hasta el centro de ese corte usando un solo vector brazo $\\vec{r}$."
     )
 
-    st.markdown("#### Paso 1: Vector fuerza $\\vec{F}$ y producto vectorial $\\vec{M}_O = \\vec{r} \\times \\vec{F}$")
-    st.latex(
-        r"\vec{F} = F\,\frac{\vec{r}_{DE}}{\|\vec{r}_{DE}\|}, \qquad "
-        r"\vec{F}_{\text{int}} = \sum \vec{F}_i, \qquad "
-        r"\vec{M}_O = \sum \bigl(\vec{r}_i \times \vec{F}_i\bigr)"
+    st.markdown("#### 🔤 2. Diccionario de símbolos y unidades")
+    st.markdown(
+        "| Símbolo | Significado en palabras simples | Unidades comunes |\n"
+        "|---|---|---|\n"
+        "| $O_{\\text{corte}}$ | Centro del corte imaginario donde quieres calcular los esfuerzos. | $\\text{in}$, $\\text{m}$ |\n"
+        "| $\\vec{r}$ | Vector brazo que siempre apunta **desde el centro del corte hacia el punto donde actúa la fuerza**: $\\vec{r} = \\vec{P}_F - \\vec{O}_{\\text{corte}}$. | $\\text{in}$, $\\text{m}$ |\n"
+        "| $\\vec{F}$ | Vector fuerza aplicado en 3D, obtenido multiplicando su magnitud por la dirección unitaria $\\vec{u}_{DE}$. | $\\text{kip}$, $\\text{kN}$ |\n"
+        "| $\\vec{M}$ | Vector momento en el corte: $\\vec{M} = \\vec{r} \\times \\vec{F}$. Su componente a lo largo del eje es **torsión ($T$)**; las otras dos son **flexión**. | $\\text{kip}\\cdot\\text{in}$, $\\text{kN}\\cdot\\text{m}$ |\n"
+        "| $H$ | Punto específico sobre la superficie del corte donde evalúas $(\\sigma_H, \\tau_H)$. | — |"
     )
 
-    st.markdown("#### Paso 2: Superposición en el punto $H$ y paso a Mohr 2D")
+    st.markdown("#### 🧭 3. Paso a paso desde cero")
+    st.markdown(
+        "1. **Haz el corte imaginario** pasando por el punto $H$ y ubica su centroide $O_{\\text{corte}}$.\n"
+        "2. **Arma los vectores $\\vec{F}$ y $\\vec{r}$:** recuerda la regla sagrada de la flecha: $\\vec{r}$ siempre va **del corte hacia la fuerza** ($\\vec{P}_{\\text{aplicación}} - \\vec{O}_{\\text{corte}}$).\n"
+        "3. **Calcula el momento trasladado $\\vec{M} = \\vec{r} \\times \\vec{F}$** (regla de la mano derecha / determinante $3\\times 3$).\n"
+        "4. **Separa qué componente causa $\\sigma$ y cuál causa $\\tau$ en el corte:**\n"
+        "   - **Esfuerzos normales ($\\sigma$):** fuerza a lo largo del eje del tubo ($\\sigma = F_a/A$) $+$ momentos flectores perpendiculares al eje ($\\sigma = \\pm M c / I$).\n"
+        "   - **Esfuerzos cortantes ($\\tau$):** torque girando alrededor del eje del tubo ($\\tau = T r / J$) $+$ cortantes transversales ($\\tau = V Q / It$)."
+    )
     st.latex(
-        r"\sigma_H = \frac{F_a}{A} \pm \frac{M_1\,d_1}{I_1} \pm \frac{M_2\,d_2}{I_2}, \qquad "
-        r"\tau_H = \tau_{\text{torsión}}(T) + \tau_{\text{cortante}}(V_1, V_2)"
+        r"\vec{F} = F\,\frac{\vec{P}_E - \vec{P}_D}{\|\vec{P}_E - \vec{P}_D\|}, \qquad "
+        r"\vec{M} = \vec{r} \times \vec{F}, \qquad "
+        r"\sigma_H = \frac{F_a}{A} \pm \frac{M_1 c_2}{I_1} \pm \frac{M_2 c_1}{I_2}"
     )
 
     st.divider()
-    st.markdown("### 📝 Ejemplo resuelto e ilustrado (Beer & Johnston P8.73)")
+    st.markdown("### 📝 4. Ejemplo guiado paso a paso (Beer & Johnston P8.73)")
     st.info(
-        "**Enunciado:** Al poste circular $ABD$ ($D = 2.4\\text{ in}$) se le aplica en $D(6, 12, 0)\\text{ in}$ "
-        "una fuerza de $2.8\\text{ kips}$ dirigida hacia $E(6, 0, -5)\\text{ in}$. "
-        "Calcula los esfuerzos combinados en el punto $H$ ubicado en la cara $+z$ a $y = 4\\text{ in}$."
+        "**Enunciado:** Al poste circular $ABD$ ($D = 2.4\\text{ in}$) empotrado en $A(0,0,0)$ se le aplica en $D(6, 12, 0)\\text{ in}$ "
+        "un cable tirando con $F = 2.8\\text{ kips}$ hacia $E(6, 0, -5)\\text{ in}$. "
+        "Calcula los esfuerzos en el punto **$H$** ubicado en la cara $+z$ del corte horizontal $y = 4\\text{ in}$."
     )
-    st.markdown("1. **Vector dirección $D \\to E$ (triángulo 5-12-13) y brazo $\\vec{r}_{HD}$ desde $O(0,4,0)$ hasta $D(6,12,0)$:**")
+
+    st.markdown("**Paso A · Convertir el cable $D \\to E$ en el vector fuerza $\\vec{F}$:**")
     st.latex(
-        r"\vec{F} = 2.8\,\frac{(0, -12, -5)}{13} = (0,\; -2.585,\; -1.077)\text{ kips}, \qquad "
-        r"\vec{r} = (6,\; 8,\; 0)\text{ in}"
+        r"\overrightarrow{DE} = E - D = (6-6,\; 0-12,\; -5-0) = (0,\; -12,\; -5)\text{ in}, \qquad "
+        r"\|\overrightarrow{DE}\| = \sqrt{0^2 + (-12)^2 + (-5)^2} = \sqrt{144 + 25} = 13\text{ in}"
     )
-    st.markdown("2. **Momento interno en el corte $H$ ($\vec{M} = \vec{r} \times \vec{F}$):**")
     st.latex(
-        r"\vec{M} = \begin{vmatrix}\hat{i}&\hat{j}&\hat{k}\\6&8&0\\0&-2.585&-1.077\end{vmatrix} "
-        r"= (-8.615,\; 6.462,\; -15.508)\text{ kip}\cdot\text{in}"
+        r"\vec{F} = 2.8\,\frac{(0, -12, -5)}{13} = (0,\; -2.585,\; -1.077)\text{ kips}"
     )
-    st.markdown("3. **Esfuerzos en $H$ ($r = 1.2\\text{ in}$, $A = 4.524\\text{ in}^2$, $I = 1.629\\text{ in}^4$, $J = 3.257\\text{ in}^4$):**")
+    st.caption("Lectura física: como el corte es un poste vertical (+y), Fy = -2.585 kips lo aplasta (axial) y Fz = -1.077 kips lo corta hacia -z.")
+
+    st.markdown("**Paso B · Vector brazo $\\vec{r}$ desde el centro del corte $O(0,4,0)$ hacia $D(6,12,0)$:**")
     st.latex(
-        r"\sigma_H = \frac{F_y}{A} - \frac{M_x\,r}{I} = \frac{-2.585}{4.524} - \frac{8.615(1.2)}{1.629} \approx +5.78\text{ ksi}, \qquad "
-        r"\tau_H = \frac{T\,r}{J} = \frac{6.462(1.2)}{3.257} \approx 2.38\text{ ksi}"
+        r"\vec{r} = D - O = (6 - 0,\; 12 - 4,\; 0 - 0) = (6,\; 8,\; 0)\text{ in}"
+    )
+
+    st.markdown("**Paso C · Producto vectorial $\\vec{M} = \\vec{r} \\times \\vec{F}$ (cuenta completa):**")
+    st.latex(
+        r"\vec{M} = \begin{vmatrix}\hat{i} & \hat{j} & \hat{k} \\ 6 & 8 & 0 \\ 0 & -2.585 & -1.077\end{vmatrix}"
+    )
+    st.latex(
+        r"M_x = (8)(-1.077) - (0)(-2.585) = -8.615\text{ kip}\cdot\text{in} \quad\text{(flector que estira } +z\text{ donde está } H\text{!)}"
+    )
+    st.latex(
+        r"M_y = -\bigl[(6)(-1.077) - 0\bigr] = +6.462\text{ kip}\cdot\text{in} \quad\text{(par torsor } T\text{ sobre el poste)}"
+    )
+    st.latex(
+        r"M_z = (6)(-2.585) - 0 = -15.508\text{ kip}\cdot\text{in} \quad\text{(eje neutro pasa por } x=0 \implies \text{aporta } 0 \text{ en } H\text{!)}"
+    )
+
+    st.markdown("**Paso D · Propiedades de sección ($r = 1.2\\text{ in}$) y suma en $H(0, 4, +1.2)$:**")
+    st.latex(
+        r"A = \pi r^2 = \pi(1.2)^2 = 4.524\text{ in}^2, \qquad "
+        r"I = \frac{\pi r^4}{4} = 1.629\text{ in}^4, \qquad "
+        r"J = \frac{\pi r^4}{2} = 3.257\text{ in}^4"
+    )
+    st.latex(
+        r"\sigma_H = \frac{F_y}{A} - \frac{M_x \, z_H}{I} = \frac{-2.585}{4.524} - \frac{(-8.615)(1.2)}{1.629} = -0.571 + 6.348 = +5.777\text{ ksi}"
+    )
+    st.latex(
+        r"\tau_H = \frac{T\,r}{J} + \underbrace{\tau_{\text{cort}}(V_z)}_{0\text{ en el borde }+z} = \frac{6.462(1.2)}{3.257} = +2.381\text{ ksi}"
     )
 
     res_3d = calcular_combinados_3d(
@@ -359,51 +633,100 @@ def _tutorial_combinados_3d(on_navegar: Callable[[str], None], modulo_3d: str) -
         ],
         punto_h={"angulo_deg": 0.0, "etiqueta": "Punto H (+z)"},
         tramos=[
-            {"inicio": [0.0, 0.0, 0.0], "fin": [0.0, 12.0, 0.0], "etiqueta": "Poste AB"},
-            {"inicio": [0.0, 12.0, 0.0], "fin": [6.0, 12.0, 0.0], "etiqueta": "Brazo BD"},
+            {"etiqueta": "Poste AB", "dx": 0.0, "dy": 12.0, "dz": 0.0},
+            {"etiqueta": "Brazo BD", "dx": 6.0, "dy": 0.0, "dz": 0.0},
         ],
         unidades="ksi",
     )
     st.plotly_chart(crear_grafico_esquema_3d(res_3d), width="stretch", theme=None)
+    st.markdown(
+        "**👀 Qué debes mirar en el gráfico 3D:**\n"
+        "- La línea **azul** dibuja el poste vertical y el brazo horizontal hasta $D(6, 12, 0)$.\n"
+        "- La flecha **verde** muestra la dirección inclinada real $D \\to E$ del cable tirando hacia abajo y atrás.\n"
+        "- El plano gris a $y = 4\\text{ in}$ indica tu corte imaginario, con el **punto rojo H** en la cara frontal $+z$."
+    )
 
     st.warning(
-        "**Errores típicos de examen:** (1) Invertir $\\vec{r} \\times \\vec{F}$ como $\\vec{F} \\times \\vec{r}$ (cambia todos los signos del momento); "
-        "(2) olvidar que el cortante transversal $VQ/It$ es cero en los extremos donde la flexión es máxima, pero máximo en el eje neutro."
+        "**⚠️ Errores típicos de principiante:**\n"
+        "- **Invertir el producto cruz $\\vec{r} \\times \\vec{F}$ como $\\vec{F} \\times \\vec{r}$:** cambia todos los signos de $M_x, M_y, M_z$. "
+        "Siempre coloca primero $\\vec{r}$ (desde el corte hacia la fuerza) y debajo $\\vec{F}$.\n"
+        "- **Sumar el cortante transversal $VQ/It$ en la fibra extrema de flexión:** en un círculo sólido, sobre la cara frontal $+z$ ($c_1 = r$) donde $M_x$ es máximo, $V_z$ genera cortante $0$; en cambio en el punto lateral $K$ ($c_2 = r$, cara $+x$), $V_z$ sí alcanza su máximo $4V/(3A)$."
     )
     _boton_ir_a_modulo("🎯 Practicar en Combinados 3D", "tut_go_3d", modulo_3d, on_navegar)
 
 
 def _tutorial_falla_y_kt(on_navegar: Callable[[str], None], modulo_mohr: str) -> None:
-    """Guía rápida con ejemplo ilustrado para falla estática y concentradores Kt/Kts."""
-    st.subheader("🛡️ Cómo elegir Criterio de Falla Estática y Concentradores $K_t, K_{ts}$")
+    """Guía desde cero para criterios de falla dúctil/frágil y concentradores Kt/Kts."""
+    st.subheader("🛡️ Criterios de Falla Estática y Concentradores $K_t, K_{ts}$")
+
+    st.markdown("#### 💡 1. Intuición física (sin fórmulas)")
     st.markdown(
-        "Elegir la teoría correcta depende de si el material es **dúctil** (aceros, aluminio) o **frágil** (hierro fundido gris)."
+        "- **Falla dúctil (ceder / doblarse):** piensa en un **clip metálico** o una varilla de acero dulce. Antes de romperse en dos, se **deforma permanentemente** y queda chueco. "
+        "Ese límite donde empieza a doblarse para siempre es la resistencia de fluencia $S_y$.\n"
+        "- **Falla frágil (romperse de golpe):** piensa en una **tiza** o un plato de vidrio. Si lo doblas o estiras un poco más de la cuenta, no avisa ni se deforma visiblemente: **se fractura al instante**. "
+        "Por eso los materiales frágiles como el hierro fundido usan resistencias últimas ($S_{ut}$ en tracción y $S_{uc}$ en compresión, donde aguantan mucho más aplastamiento).\n"
+        "- **Factor de seguridad ($n$):** imagina que un puente aguanta $100$ toneladas y solo dejas pasar camiones de $50$ toneladas; tienes $n = 100/50 = 2.0$. "
+        "**Si $n > 1$ es SEGURO**; si $n = 1$ está en el límite exacto; **si $n < 1$ FALLA**.\n"
+        "- **¿Qué es físicamente un concentrador $K_t$?** Imagina un río tranquilo cuyas líneas de agua chocan con un peñasco o un agujero en una placa. "
+        "Para rodear el obstáculo, las líneas de esfuerzo se **aprietan** justo en los bordes del agujero, multiplicando el esfuerzo local por $K_t > 1$."
     )
 
-    st.markdown("#### 1. Materiales Dúctiles ($S_y$) vs. Frágiles ($S_{ut}, S_{uc}$)")
-    st.latex(
-        r"\text{Von Mises: }\;\sigma' = \sqrt{\sigma_1^2 - \sigma_1\sigma_2 + \sigma_2^2}, \qquad "
-        r"\text{Tresca: }\;\sigma_T = \max(|\sigma_1 - \sigma_2|, |\sigma_1|, |\sigma_2|)"
+    st.markdown("#### 🔤 2. Diccionario de símbolos y comparación rápida")
+    st.markdown(
+        "| Símbolo / Criterio | Qué significa / Cuándo usarlo | Comportamiento |\n"
+        "|---|---|---|\n"
+        "| $S_y$ ($S_{yt}, S_{yc}$) | Límite donde un metal dúctil empieza a deformarse permanentemente. | Dúctil |\n"
+        "| $S_{ut},\\;S_{uc}$ | Resistencia última a la rotura en tracción ($S_{ut}$) y en compresión ($S_{uc}$). | Frágil |\n"
+        "| **Tresca** ($\\sigma_{\\text{Tresca}}$) | El más **conservador** (exagera ligeramente la seguridad); forma un hexágono. | Dúctil ($S_{yt}=S_{yc}$) |\n"
+        "| **Von Mises** ($\\sigma'$) | El **estándar industrial más exacto** para aceros, aluminios y latones; forma una elipse suave. | Dúctil |\n"
+        "| **Mohr-Coulomb Frágil** | Línea recta conservadora entre $S_{ut}$ y $-S_{uc}$ en Cuadrante IV. | Frágil conservador |\n"
+        "| **Mohr Modificado** | Ajuste experimental mucho más fiel a ensayos reales de hierros fundidos. | Frágil recomendado |"
+    )
+
+    st.markdown("#### 🧭 3. Paso a paso desde cero")
+    st.markdown(
+        "1. **Multiplica los esfuerzos nominales por $K_t$ y $K_{ts}$** si hay agujeros, ranuras o cambios de diámetro "
+        "(en materiales **dúctiles** bajo carga estática la fluencia local redistribuye el pico y suele usarse $K_t = 1$; en materiales **frágiles** es **obligatorio** multiplicar siempre por $K_t$).\n"
+        "2. **Calcula los esfuerzos principales** $\\sigma_1 \\ge \\sigma_2$ (y recuerda $\\sigma_3 = 0$ en esfuerzo plano).\n"
+        "3. **Aplica el criterio correspondiente:**"
     )
     st.latex(
-        r"\text{Mohr-Coulomb Frágil (Q-IV): }\;\frac{\sigma_1}{S_{ut}} - \frac{\sigma_2}{S_{uc}} = \frac{1}{n}, \qquad "
-        r"\text{Mohr Modificado (}|\sigma_2|>\sigma_1\text{): }\;\frac{(S_{uc}-S_{ut})\sigma_1}{S_{uc}S_{ut}} - \frac{\sigma_2}{S_{uc}} = \frac{1}{n}"
+        r"\text{Von Mises: }\;\sigma' = \sqrt{\sigma_1^2 - \sigma_1\sigma_2 + \sigma_2^2}, \qquad "
+        r"n_{\text{VM}} = \frac{S_y}{\sigma'}, \qquad "
+        r"\text{Tresca: }\;n_{\text{T}} = \frac{S_y}{\max(|\sigma_1 - \sigma_2|, |\sigma_1|, |\sigma_2|)}"
+    )
+    st.latex(
+        r"\text{MC Frágil (Q-IV: }\sigma_1 \ge 0 > \sigma_2\text{): }\;\frac{\sigma_1}{S_{ut}} - \frac{\sigma_2}{S_{uc}} = \frac{1}{n}, \qquad "
+        r"\text{Mohr Mod. (}|\sigma_2| > \sigma_1\text{): }\;\frac{(S_{uc}-S_{ut})\sigma_1}{S_{uc}S_{ut}} - \frac{\sigma_2}{S_{uc}} = \frac{1}{n}"
     )
 
     st.divider()
-    st.markdown("### 📝 Ejemplo resuelto e ilustrado (Hierro Fundido ASTM No. 30 con concentrador $K_t$)")
+    st.markdown("### 📝 4. Ejemplo guiado paso a paso (Hierro Fundido ASTM No. 30 con agujero $K_t$)")
     st.info(
-        "**Enunciado:** Una pieza de Hierro Fundido ASTM No. 30 ($S_{ut} = 31\\text{ ksi}$, $S_{uc} = 109\\text{ ksi}$) "
-        "tiene esfuerzos nominales $\\sigma_1 = 10\\text{ ksi}$ y $\\sigma_2 = -30\\text{ ksi}$ en una zona con agujero ($K_t = 1.5$)."
+        "**Enunciado:** Una placa de **Hierro Fundido ASTM No. 30** ($S_{ut} = 31\\text{ ksi}$, $S_{uc} = 109\\text{ ksi}$) "
+        "tiene esfuerzos nominales $\\sigma_1 = +10\\text{ ksi}$ y $\\sigma_2 = -30\\text{ ksi}$ cerca de un agujero con $K_t = 1.5$. "
+        "Calcula el factor de seguridad por Mohr-Coulomb Frágil y Mohr Modificado."
     )
-    st.markdown("1. **Esfuerzos efectivos por concentrador (crítico en material frágil):**")
+
+    st.markdown("**Paso A · Aplicar el concentrador $K_t = 1.5$ (obligatorio en material frágil):**")
     st.latex(
-        r"\sigma_{1,\text{eff}} = 1.5(10) = 15.0\text{ ksi}, \qquad \sigma_{2,\text{eff}} = 1.5(-30) = -45.0\text{ ksi}"
+        r"\sigma_{1,\text{eff}} = 1.5 \times 10 = +15.0\text{ ksi}, \qquad "
+        r"\sigma_{2,\text{eff}} = 1.5 \times (-30) = -45.0\text{ ksi}"
     )
-    st.markdown("2. **Comparación en Cuadrante IV ($|\\sigma_2| = 45 > \\sigma_1 = 15$):**")
+
+    st.markdown("**Paso B · Ubicar el cuadrante:** $\\sigma_1 = +15 > 0$ y $\\sigma_2 = -45 < 0 \\implies$ **Cuadrante IV** (tracción + compresión). Además, $|\\sigma_2| = 45 > \\sigma_1 = 15$.")
+
+    st.markdown("**Paso C · Mohr-Coulomb Frágil (con todas las fracciones):**")
     st.latex(
-        r"n_{\text{MC-Frágil}} = \frac{1}{\frac{15}{31} - \frac{-45}{109}} = 1.115, \qquad "
-        r"n_{\text{Mohr Mod.}} = \frac{1}{\frac{(109 - 31)(15)}{109(31)} - \frac{-45}{109}} = 1.318"
+        r"\frac{1}{n_{\text{MC-F}}} = \frac{15}{31} - \frac{-45}{109} = 0.4839 + 0.4128 = 0.8967 \implies "
+        r"n_{\text{MC-F}} = \frac{1}{0.8967} = 1.115\text{ (SEGURO)}"
+    )
+
+    st.markdown("**Paso D · Mohr Modificado (como $|\\sigma_2| > \\sigma_1$, aplica la recta inclinada):**")
+    st.latex(
+        r"\frac{1}{n_{\text{MM}}} = \frac{(109 - 31)(15)}{109 \times 31} - \frac{-45}{109} "
+        r"= \frac{1170}{3379} + \frac{45}{109} = 0.3463 + 0.4128 = 0.7591 \implies "
+        r"n_{\text{MM}} = \frac{1}{0.7591} = 1.317\text{ (SEGURO)}"
     )
 
     res_falla = calcular_mohr_2d(
@@ -421,7 +744,18 @@ def _tutorial_falla_y_kt(on_navegar: Callable[[str], None], modulo_mohr: str) ->
     fig_env = crear_grafico_envolvente_falla(res_falla)
     if fig_env is not None:
         st.plotly_chart(fig_env, width="stretch", theme=None)
+        st.markdown(
+            "**👀 Qué debes mirar en la Envolvente de Falla ($\\sigma_1$ vs. $\\sigma_2$):**\n"
+            "- Cada polígono o elipse representa la **frontera segura** del material: si tu punto **$(+15, -45)$** cae **adentro** de la figura, la pieza resiste ($n > 1$).\n"
+            "- La línea azul discontinua parte desde el origen hacia $(+15, -45)$: el factor de seguridad $n$ es cuántas veces puedes alargar esa línea hasta chocar con el borde.\n"
+            "- Nota en el Cuadrante IV cómo la región de **Mohr Modificado** es más amplia hacia abajo que la recta conservadora de Mohr-Coulomb Frágil, dando $n = 1.317$ frente a $1.115$."
+        )
 
+    st.warning(
+        "**⚠️ Errores típicos de principiante:**\n"
+        "- **Olvidar el signo negativo de $\\sigma_2$ en Mohr-Coulomb Frágil:** en $\\frac{\\sigma_1}{S_{ut}} - \\frac{\\sigma_2}{S_{uc}}$, como $\\sigma_2$ ya es negativo, $-(-45)$ se convierte en **suma** $+45/109$.\n"
+        "- **Usar Von Mises o Tresca para hierro fundido:** esos criterios asumen igual resistencia a tracción y compresión, pero los materiales frágiles resisten ~3–4 veces más en compresión."
+    )
     _boton_ir_a_modulo("🎯 Probar criterios y Kt en Mohr 2D", "tut_go_falla", modulo_mohr, on_navegar)
 
 
@@ -434,8 +768,8 @@ def renderizar_modulo_tutoriales(
 ) -> None:
     """Renderiza el centro de tutoriales paso a paso de MecánikLab (0 tokens)."""
     st.caption(
-        "Guías prácticas de estudio (100% locales · 0 tokens) · Recetas paso a paso, ejemplos resueltos e ilustrados, "
-        "errores frecuentes de examen y acceso directo al simulador de cada tema."
+        "Guías didácticas desde cero (100% locales · 0 tokens) · Intuición física, diccionario de símbolos, "
+        "ejemplos resueltos con toda el álgebra intermedia y explicación visual de cada gráfico."
     )
 
     tabs = st.tabs(
