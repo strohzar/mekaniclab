@@ -80,11 +80,13 @@ from ui.selector_visual import (  # noqa: E402
     crear_vista_previa_pieza_3d,
     renderizar_selector_tarjetas_svg,
 )
+from ui.tutoriales import renderizar_modulo_tutoriales  # noqa: E402
 
 MODULO_MOHR = "Esfuerzos y Falla Estática (Mohr 2D)"
 MODULO_CILINDROS = "Recipientes a Presión (Cilindro / Esfera)"
 MODULO_VIGAS = "Vigas, Ejes y Esfuerzos Combinados (Singularidad)"
 MODULO_3D = "Esfuerzos Combinados 3D (Postes / Ménsulas)"
+MODULO_TUTORIALES = "Tutoriales paso a paso"
 MODULO_RUTA = "Hoja de ruta de módulos"
 
 _PESTANAS_MODULO: list[str] = [
@@ -5629,6 +5631,7 @@ def main() -> None:
         ("🛢️ Cilindros y Esferas", MODULO_CILINDROS),
         ("📏 Vigas y Ejes (Singularidad)", MODULO_VIGAS),
         ("🧊 Combinados 3D (Ménsulas)", MODULO_3D),
+        ("📖 Tutoriales Paso a Paso", MODULO_TUTORIALES),
         ("🗺️ Hoja de Ruta", MODULO_RUTA),
     ]
 
@@ -5699,6 +5702,18 @@ def main() -> None:
             "Modelado espacial de postes acodados y ménsulas con traslación vectorial M = r × F al punto de análisis H.",
         )
         _renderizar_modulo_combinados_3d()
+    elif modulo == MODULO_TUTORIALES:
+        _renderizar_hero_modulo(
+            "📖 Tutoriales Paso a Paso",
+            "Guías visuales y analíticas para dibujar el Círculo de Mohr, resolver vigas por singularidad, recipientes y 3D.",
+        )
+        renderizar_modulo_tutoriales(
+            on_navegar=_seleccionar_modulo,
+            modulo_mohr=MODULO_MOHR,
+            modulo_cilindros=MODULO_CILINDROS,
+            modulo_vigas=MODULO_VIGAS,
+            modulo_3d=MODULO_3D,
+        )
     else:
         _renderizar_hero_modulo(
             "🗺️ Arquitectura Modular y Hoja de Ruta",
